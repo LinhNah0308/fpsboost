@@ -1,5 +1,6 @@
 -- ==========================================
 -- AUTOEXEC: LIQUID GLASS FPS + BOOST FPS V1/V2 + RESTORE-SAFE + AUTO CLICK + SPAMMER
+-- Tối ưu đa nền tảng: PC Executor & Mobile Executor (iOS / Android)
 -- ==========================================
 if not game:IsLoaded() then
 	game.Loaded:Wait()
@@ -9,7 +10,6 @@ local Players = game:GetService("Players")
 local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
-local VirtualInputManager = game:GetService("VirtualInputManager")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
 local Workspace = game:GetService("Workspace")
@@ -22,6 +22,44 @@ while not LocalPlayer do
 end
 
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Nhận diện thiết bị & Executor (Mobile Touch vs PC)
+local IS_MOBILE = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+if not IS_MOBILE then
+	pcall(function()
+		local plat = UserInputService:GetPlatform()
+		if plat == Enum.Platform.IOS or plat == Enum.Platform.Android then
+			IS_MOBILE = true
+		end
+	end)
+end
+
+-- Lấy VirtualInputManager an toàn (tránh gọi trên mobile làm bật con trỏ chuột giả & đổi UI game sang PC)
+local VirtualInputManager = nil
+if not IS_MOBILE then
+	pcall(function()
+		VirtualInputManager = game:GetService("VirtualInputManager")
+	end)
+end
+
+local function getUiParent()
+	local target = nil
+	pcall(function()
+		if gethui then
+			target = gethui()
+		end
+	end)
+	if target then
+		return target
+	end
+	local okCore = pcall(function()
+		local _ = CoreGui.Name
+	end)
+	if okCore and CoreGui then
+		return CoreGui
+	end
+	return PlayerGui
+end
 
 local CONFIG_FILE = "LiquidGlassFPS_Config.json"
 local CONFIG_BACKUP_FILE = "LiquidGlassFPS_Config.bak.json"
@@ -38,6 +76,11 @@ local function cleanupOldOwnMenus()
 	end)
 
 	local containers = { PlayerGui }
+	pcall(function()
+		if gethui then
+			table.insert(containers, gethui())
+		end
+	end)
 	pcall(function()
 		if CoreGui then
 			table.insert(containers, CoreGui)
@@ -70,18 +113,18 @@ local CONFIG = {
 	BoostFpsV2Enabled = true,
 	AutoClickEnabled = false,
 	AutoClickDelayMs = 120,
-	BlackScreenEnabled = true,
+	BlackScreenEnabled = false,
 	AutoExecOnTeleport = true,
 	MenuMinimized = false,
-	MenuPosX = 40,
-	MenuPosY = 90,
-	SpamKeyExpanded = true,
+	MenuPosX = IS_MOBILE and 16 or 40,
+	MenuPosY = IS_MOBILE and 58 or 90,
+	SpamKeyExpanded = not IS_MOBILE,
 	SpamKeys = {
 		{ key = "Z", delayMs = 2000, enabled = true },
 	},
 	PauseSpamOnBlackScreen = false,
 	BlackScreenToggleKey = Enum.KeyCode.RightShift,
-	BatchSize = 250,
+	BatchSize = IS_MOBILE and 180 or 250,
 }
 
 -- 1. Hệ thống Auto lưu & khôi phục toàn bộ Config
@@ -127,8 +170,8 @@ local function buildConfigSnapshot()
 		BlackScreenEnabled = CONFIG.BlackScreenEnabled == true,
 		AutoExecOnTeleport = CONFIG.AutoExecOnTeleport == true,
 		MenuMinimized = CONFIG.MenuMinimized == true,
-		MenuPosX = math.floor(tonumber(CONFIG.MenuPosX) or 40),
-		MenuPosY = math.floor(tonumber(CONFIG.MenuPosY) or 90),
+		MenuPosX = math.floor(tonumber(CONFIG.MenuPosX) or (IS_MOBILE and 16 or 40)),
+		MenuPosY = math.floor(tonumber(CONFIG.MenuPosY) or (IS_MOBILE and 58 or 90)),
 		SpamKeyExpanded = CONFIG.SpamKeyExpanded == true,
 		SpamKeys = sanitizeSpamKeys(CONFIG.SpamKeys),
 	}
@@ -256,9 +299,9 @@ loadConfig()
 CONFIG.SpamKeys = sanitizeSpamKeys(CONFIG.SpamKeys)
 saveConfig()
 
--- 2. Phát hiện trạng thái đang Chat / Nhập liệu / Đang thao tác chuột
+-- 2. Phát hiện trạng thái đang Chat / Nhập liệu / Đang thao tác chuột hoặc chạm cảm ứng
 local lastChatOpenTime = 0
-local lastUserMouseActivity = 0
+local lastUserPointerActivity = 0
 
 local function isTypingOrChatting()
 	local focused = nil
@@ -275,16 +318,19 @@ local function isTypingOrChatting()
 	return false
 end
 
-local function isUserUsingMouse()
-	if (os.clock() - lastUserMouseActivity) < 0.35 then
+local function isUserInteractingPointer()
+	if (os.clock() - lastUserPointerActivity) < 0.35 then
 		return true
 	end
-	local pressed = false
-	pcall(function()
-		pressed = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
-			or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
-	end)
-	return pressed
+	if not IS_MOBILE then
+		local pressed = false
+		pcall(function()
+			pressed = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+				or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2)
+		end)
+		return pressed
+	end
+	return false
 end
 
 UserInputService.TextBoxFocused:Connect(function()
@@ -300,19 +346,21 @@ UserInputService.InputBegan:Connect(function(input)
 		lastChatOpenTime = os.clock()
 	elseif input.UserInputType == Enum.UserInputType.MouseButton1
 		or input.UserInputType == Enum.UserInputType.MouseButton2
-		or input.UserInputType == Enum.UserInputType.MouseWheel then
-		lastUserMouseActivity = os.clock()
+		or input.UserInputType == Enum.UserInputType.MouseWheel
+		or input.UserInputType == Enum.UserInputType.Touch then
+		lastUserPointerActivity = os.clock()
 	end
 end)
 
 UserInputService.InputEnded:Connect(function(input)
 	if input.UserInputType == Enum.UserInputType.MouseButton1
-		or input.UserInputType == Enum.UserInputType.MouseButton2 then
-		lastUserMouseActivity = os.clock()
+		or input.UserInputType == Enum.UserInputType.MouseButton2
+		or input.UserInputType == Enum.UserInputType.Touch then
+		lastUserPointerActivity = os.clock()
 	end
 end)
 
--- 3. Đánh thường: kích hoạt Tool/Remote + nhường hẳn khi người dùng đang click/chat
+-- 3. Đánh thường: kích hoạt Tool/Remote (Mobile không gửi VirtualInput mouse để tránh bật trỏ chuột & chuyển UI sang PC)
 local IGNORE_REMOTE_KEYWORDS = {
 	"shop", "buy", "sell", "trade", "settings", "redeem", "code", "gift", "spin", "summon", "gacha", "delete", "kick", "ban", "reset"
 }
@@ -392,7 +440,7 @@ local function fireRemoteSafe(remote, ...)
 end
 
 local function performAutoBasicAttack()
-	if isTypingOrChatting() or isUserUsingMouse() then
+	if isTypingOrChatting() or isUserInteractingPointer() then
 		return
 	end
 
@@ -412,7 +460,8 @@ local function performAutoBasicAttack()
 		fireRemoteSafe(remote)
 	end
 
-	if isTypingOrChatting() or isUserUsingMouse() then
+	-- Chỉ giả lập click chuột trên PC; trên Mobile tuyệt đối không gửi sự kiện MouseButton để giữ nguyên UI Mobile
+	if IS_MOBILE or isTypingOrChatting() or isUserInteractingPointer() then
 		return
 	end
 
@@ -422,13 +471,13 @@ local function performAutoBasicAttack()
 	local cy = math.floor(vp.Y * 0.5)
 
 	pcall(function()
-		if isTypingOrChatting() or isUserUsingMouse() then
+		if isTypingOrChatting() or isUserInteractingPointer() then
 			return
 		end
 		if VirtualInputManager and VirtualInputManager.SendMouseButtonEvent then
 			VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, true, game, 1)
 			task.wait(0.015)
-			if not isUserUsingMouse() then
+			if not isUserInteractingPointer() then
 				VirtualInputManager:SendMouseButtonEvent(cx, cy, 0, false, game, 1)
 			end
 		elseif mouse1click then
@@ -449,7 +498,7 @@ task.spawn(function()
 	end
 end)
 
--- 4. Chuyển đổi tên phím sang Enum.KeyCode & Spam Key
+-- 4. Chuyển đổi tên phím sang Enum.KeyCode & Spam Key (An toàn cho cả Mobile & PC)
 local NUMBER_KEY_MAP = {
 	["0"] = Enum.KeyCode.Zero,
 	["1"] = Enum.KeyCode.One,
@@ -509,6 +558,37 @@ local function resolveKeyCode(rawKey)
 	return nil
 end
 
+local function triggerMobileSkillButton(upperKey)
+	if not PlayerGui then
+		return false
+	end
+	local triggered = false
+	pcall(function()
+		for _, desc in ipairs(PlayerGui:GetDescendants()) do
+			if desc:IsA("GuiButton") and desc.Visible then
+				local btnName = string.upper(desc.Name)
+				local lblText = ""
+				if desc:IsA("TextButton") then
+					lblText = string.upper(desc.Text or "")
+				else
+					local subText = desc:FindFirstChildWhichIsA("TextLabel", true)
+					if subText then
+						lblText = string.upper(subText.Text or "")
+					end
+				end
+				if btnName == upperKey or lblText == upperKey or string.find(btnName, "SKILL" .. upperKey, 1, true) then
+					if firesignal then
+						pcall(firesignal, desc.MouseButton1Click)
+						pcall(firesignal, desc.Activated)
+						triggered = true
+					end
+				end
+			end
+		end
+	end)
+	return triggered
+end
+
 local function sendSpamKeyPress(rawKey, keyCode)
 	local upperKey = string.upper(tostring(rawKey or ""):gsub("%s+", ""))
 	if upperKey ~= "" then
@@ -528,9 +608,14 @@ local function sendSpamKeyPress(rawKey, keyCode)
 				end
 			end
 		end
+
+		if IS_MOBILE then
+			triggerMobileSkillButton(upperKey)
+			return
+		end
 	end
 
-	if not keyCode or isTypingOrChatting() then
+	if IS_MOBILE or not keyCode or isTypingOrChatting() then
 		return
 	end
 
@@ -666,13 +751,11 @@ local function isCoreCharacterPart(obj)
 	return false
 end
 
--- Cấm xóa / làm tàng hình bất kỳ Player, NPC, Mob, Boss farm nào
 local function isProtectedEntity(obj)
 	if not obj then
 		return false
 	end
 
-	-- 1. Thuộc nhân vật của chính mình hoặc bất kỳ người chơi nào trong server
 	if LocalPlayer.Character and (obj == LocalPlayer.Character or obj:IsDescendantOf(LocalPlayer.Character)) then
 		return true
 	end
@@ -682,7 +765,6 @@ local function isProtectedEntity(obj)
 		end
 	end
 
-	-- 2. Thuộc bất kỳ Model nào có Humanoid / AnimationController / Animator hoặc thuộc tính HP/Boss/NPC
 	local current = obj
 	while current and current ~= Workspace do
 		if current:IsA("Model") then
@@ -865,7 +947,7 @@ pcall(function()
 	end)
 end)
 
--- 7. Boost FPS v1 (For Play Game) & v2 (For Afk Farm) + Khôi phục nguyên trạng 100% không ám đỏ + Cấm đụng NPC/Mob/Boss
+-- 7. Boost FPS v1 (For Play Game) & v2 (For Afk Farm) + Khôi phục nguyên trạng 100% + Bảo vệ NPC/Mob/Boss
 local originalPartState = setmetatable({}, { __mode = "k" })
 local originalEffectState = setmetatable({}, { __mode = "k" })
 local originalLightingProps = nil
@@ -1273,7 +1355,6 @@ local function processObject(obj)
 			return
 		end
 
-		-- CẤM XÓA / CẤM LÀM TÀNG HÌNH NPC, MOB, BOSS FARM, PLAYER
 		if isProtectedEntity(obj) then
 			if obj:IsA("BasePart") then
 				restorePartState(obj)
@@ -1406,7 +1487,7 @@ task.spawn(function()
 	end
 end)
 
--- 8. Giao diện Liquid Glass
+-- 8. Giao diện Liquid Glass (Hỗ trợ kéo chạm mượt trên Mobile & PC, tự căn vừa màn hình)
 local gui = Instance.new("ScreenGui")
 gui.Name = GUI_NAME
 gui.ResetOnSpawn = false
@@ -1414,7 +1495,7 @@ gui.IgnoreGuiInset = true
 gui.DisplayOrder = 999999
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui:SetAttribute(SCRIPT_TAG_ATTR, true)
-gui.Parent = PlayerGui
+gui.Parent = getUiParent()
 
 local blackOverlay = Instance.new("Frame")
 blackOverlay.Name = "BlackOverlay"
@@ -1429,40 +1510,85 @@ blackOverlay.Parent = gui
 
 local blackHint = Instance.new("TextLabel")
 blackHint.Name = "BlackHint"
-blackHint.Size = UDim2.new(1, -40, 0, 36)
-blackHint.Position = UDim2.new(0, 20, 0.78, 0)
+blackHint.Size = UDim2.new(1, -32, 0, 32)
+blackHint.Position = UDim2.new(0, 16, 0.78, 0)
 blackHint.BackgroundTransparency = 1
 blackHint.TextColor3 = Color3.fromRGB(115, 165, 255)
 blackHint.Font = Enum.Font.Code
-blackHint.TextSize = 15
-blackHint.Text = "BLACK SCREEN ON | RightShift: Tắt/Bật Black Screen"
+blackHint.TextSize = IS_MOBILE and 13 or 15
+blackHint.Text = IS_MOBILE
+	and "BLACK SCREEN ON | Bấm nút Black Screen trên menu để tắt"
+	or "BLACK SCREEN ON | RightShift: Tắt/Bật Black Screen"
 blackHint.ZIndex = 6
 blackHint.Parent = blackOverlay
 
-local MENU_WIDTH = 316
-local MINI_SIZE = UDim2.fromOffset(172, 36)
-local SPAM_SECTION_Y = 270
-local currentExpandedHeight = 360
+local MENU_WIDTH = IS_MOBILE and 268 or 316
+local MINI_SIZE = IS_MOBILE and UDim2.fromOffset(146, 34) or UDim2.fromOffset(172, 36)
+local ROW_HEIGHT = IS_MOBILE and 32 or 36
+local ROW_GAP = IS_MOBILE and 36 or 42
+local START_ROW_Y = IS_MOBILE and 52 or 60
+local SPAM_SECTION_Y = START_ROW_Y + (ROW_GAP * 5)
+local currentExpandedHeight = SPAM_SECTION_Y + 90
+
+local function clampPositionToScreen(x, y, w, h)
+	local cam = Workspace.CurrentCamera
+	local vp = cam and cam.ViewportSize or Vector2.new(800, 450)
+	local maxX = math.max(8, vp.X - w - 8)
+	local maxY = math.max(8, vp.Y - h - 8)
+	return math.clamp(x, 8, maxX), math.clamp(y, 8, maxY)
+end
+
+local initX, initY = clampPositionToScreen(CONFIG.MenuPosX, CONFIG.MenuPosY, MENU_WIDTH, 260)
+CONFIG.MenuPosX = initX
+CONFIG.MenuPosY = initY
 
 local mainGlass = Instance.new("Frame")
 mainGlass.Name = "LiquidGlassMenu"
 mainGlass.Size = UDim2.fromOffset(MENU_WIDTH, currentExpandedHeight)
 mainGlass.Position = UDim2.fromOffset(CONFIG.MenuPosX, CONFIG.MenuPosY)
 mainGlass.BackgroundColor3 = Color3.fromRGB(16, 24, 42)
-mainGlass.BackgroundTransparency = 0.25
+mainGlass.BackgroundTransparency = 0.22
 mainGlass.BorderSizePixel = 0
 mainGlass.Active = true
-mainGlass.Draggable = true
 mainGlass.ZIndex = 20
 mainGlass.Parent = gui
 
-mainGlass:GetPropertyChangedSignal("Position"):Connect(function()
-	if not isCurrentSession() then
-		return
+-- Kéo menu mượt bằng cả Touch (Mobile) và Chuột (PC)
+local dragging = false
+local dragInput = nil
+local dragStart = nil
+local startPos = nil
+
+mainGlass.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = mainGlass.Position
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+				saveConfig()
+			end
+		end)
 	end
-	CONFIG.MenuPosX = math.floor(mainGlass.Position.X.Offset)
-	CONFIG.MenuPosY = math.floor(mainGlass.Position.Y.Offset)
-	saveConfig()
+end)
+
+mainGlass.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		dragInput = input
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if input == dragInput and dragging and dragStart and startPos then
+		local delta = input.Position - dragStart
+		local rawX = startPos.X.Offset + delta.X
+		local rawY = startPos.Y.Offset + delta.Y
+		local cx, cy = clampPositionToScreen(rawX, rawY, mainGlass.AbsoluteSize.X, mainGlass.AbsoluteSize.Y)
+		mainGlass.Position = UDim2.fromOffset(cx, cy)
+		CONFIG.MenuPosX = math.floor(cx)
+		CONFIG.MenuPosY = math.floor(cy)
+	end
 end)
 
 local glassCorner = Instance.new("UICorner")
@@ -1509,7 +1635,7 @@ miniBar.ZIndex = 21
 miniBar.Parent = mainGlass
 
 local miniTitle = Instance.new("TextLabel")
-miniTitle.Size = UDim2.new(1, -40, 1, 0)
+miniTitle.Size = UDim2.new(1, -38, 1, 0)
 miniTitle.Position = UDim2.fromOffset(10, 0)
 miniTitle.BackgroundTransparency = 1
 miniTitle.TextXAlignment = Enum.TextXAlignment.Left
@@ -1522,7 +1648,7 @@ miniTitle.Parent = miniBar
 
 local expandMenuBtn = Instance.new("TextButton")
 expandMenuBtn.Size = UDim2.fromOffset(26, 24)
-expandMenuBtn.Position = UDim2.new(1, -32, 0.5, -12)
+expandMenuBtn.Position = UDim2.new(1, -31, 0.5, -12)
 expandMenuBtn.BackgroundColor3 = Color3.fromRGB(0, 165, 255)
 expandMenuBtn.BackgroundTransparency = 0.15
 expandMenuBtn.BorderSizePixel = 0
@@ -1538,20 +1664,20 @@ expandMenuCorner.CornerRadius = UDim.new(0, 7)
 expandMenuCorner.Parent = expandMenuBtn
 
 local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, -52, 0, 26)
-titleLabel.Position = UDim2.fromOffset(14, 12)
+titleLabel.Size = UDim2.new(1, -48, 0, 22)
+titleLabel.Position = UDim2.fromOffset(12, 10)
 titleLabel.BackgroundTransparency = 1
 titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 titleLabel.Font = Enum.Font.GothamBold
-titleLabel.TextSize = 15
+titleLabel.TextSize = IS_MOBILE and 13 or 15
 titleLabel.TextColor3 = Color3.fromRGB(220, 240, 255)
 titleLabel.Text = "LIQUID GLASS • FPS BOOST"
 titleLabel.ZIndex = 21
 titleLabel.Parent = bodyContainer
 
 local minimizeMenuBtn = Instance.new("TextButton")
-minimizeMenuBtn.Size = UDim2.fromOffset(28, 26)
-minimizeMenuBtn.Position = UDim2.new(1, -40, 0, 12)
+minimizeMenuBtn.Size = UDim2.fromOffset(26, 24)
+minimizeMenuBtn.Position = UDim2.new(1, -36, 0, 10)
 minimizeMenuBtn.BackgroundColor3 = Color3.fromRGB(35, 58, 98)
 minimizeMenuBtn.BackgroundTransparency = 0.25
 minimizeMenuBtn.BorderSizePixel = 0
@@ -1567,14 +1693,14 @@ minMenuCorner.CornerRadius = UDim.new(0, 8)
 minMenuCorner.Parent = minimizeMenuBtn
 
 local subLabel = Instance.new("TextLabel")
-subLabel.Size = UDim2.new(1, -24, 0, 18)
-subLabel.Position = UDim2.fromOffset(14, 36)
+subLabel.Size = UDim2.new(1, -24, 0, 16)
+subLabel.Position = UDim2.fromOffset(12, 31)
 subLabel.BackgroundTransparency = 1
 subLabel.TextXAlignment = Enum.TextXAlignment.Left
 subLabel.Font = Enum.Font.Gotham
-subLabel.TextSize = 11
+subLabel.TextSize = IS_MOBILE and 10 or 11
 subLabel.TextColor3 = Color3.fromRGB(150, 185, 230)
-subLabel.Text = "Auto lưu Config • RightShift: Black Screen"
+subLabel.Text = IS_MOBILE and "Mobile Mode • Auto lưu Config" or "Auto lưu Config • RightShift: Black Screen"
 subLabel.ZIndex = 21
 subLabel.Parent = bodyContainer
 
@@ -1583,7 +1709,9 @@ local function setMenuMinimized(state, skipSave)
 	bodyContainer.Visible = not CONFIG.MenuMinimized
 	miniBar.Visible = CONFIG.MenuMinimized
 	mainGlass.Size = CONFIG.MenuMinimized and MINI_SIZE or UDim2.fromOffset(MENU_WIDTH, currentExpandedHeight)
-	glassCorner.CornerRadius = CONFIG.MenuMinimized and UDim.new(0, 10) or UDim.new(0, 16)
+	glassCorner.CornerRadius = CONFIG.MenuMinimized and UDim.new(0, 10) or UDim.new(0, 14)
+	local cx, cy = clampPositionToScreen(mainGlass.Position.X.Offset, mainGlass.Position.Y.Offset, mainGlass.Size.X.Offset, mainGlass.Size.Y.Offset)
+	mainGlass.Position = UDim2.fromOffset(cx, cy)
 	if not skipSave then
 		saveConfig()
 	end
@@ -1601,8 +1729,8 @@ local toggleUpdaters = {}
 
 local function createGlassToggle(labelText, yPos, initialState, onChanged)
 	local row = Instance.new("TextButton")
-	row.Size = UDim2.new(1, -24, 0, 36)
-	row.Position = UDim2.fromOffset(12, yPos)
+	row.Size = UDim2.new(1, -20, 0, ROW_HEIGHT)
+	row.Position = UDim2.fromOffset(10, yPos)
 	row.BackgroundColor3 = Color3.fromRGB(25, 42, 72)
 	row.BackgroundTransparency = 0.35
 	row.BorderSizePixel = 0
@@ -1612,7 +1740,7 @@ local function createGlassToggle(labelText, yPos, initialState, onChanged)
 	row.Parent = bodyContainer
 
 	local rowCorner = Instance.new("UICorner")
-	rowCorner.CornerRadius = UDim.new(0, 11)
+	rowCorner.CornerRadius = UDim.new(0, 10)
 	rowCorner.Parent = row
 
 	local rowStroke = Instance.new("UIStroke")
@@ -1622,28 +1750,28 @@ local function createGlassToggle(labelText, yPos, initialState, onChanged)
 	rowStroke.Parent = row
 
 	local nameLbl = Instance.new("TextLabel")
-	nameLbl.Size = UDim2.new(1, -78, 1, 0)
-	nameLbl.Position = UDim2.fromOffset(12, 0)
+	nameLbl.Size = UDim2.new(1, -68, 1, 0)
+	nameLbl.Position = UDim2.fromOffset(10, 0)
 	nameLbl.BackgroundTransparency = 1
 	nameLbl.TextXAlignment = Enum.TextXAlignment.Left
 	nameLbl.Font = Enum.Font.GothamSemibold
-	nameLbl.TextSize = 12
+	nameLbl.TextSize = IS_MOBILE and 11 or 12
 	nameLbl.TextColor3 = Color3.fromRGB(235, 245, 255)
 	nameLbl.Text = labelText
 	nameLbl.ZIndex = 22
 	nameLbl.Parent = row
 
 	local stateBadge = Instance.new("TextLabel")
-	stateBadge.Size = UDim2.fromOffset(52, 22)
-	stateBadge.Position = UDim2.new(1, -62, 0.5, -11)
+	stateBadge.Size = UDim2.fromOffset(46, IS_MOBILE and 20 or 22)
+	stateBadge.Position = UDim2.new(1, -54, 0.5, IS_MOBILE and -10 or -11)
 	stateBadge.Font = Enum.Font.GothamBold
-	stateBadge.TextSize = 11
+	stateBadge.TextSize = 10.5
 	stateBadge.BorderSizePixel = 0
 	stateBadge.ZIndex = 22
 	stateBadge.Parent = row
 
 	local badgeCorner = Instance.new("UICorner")
-	badgeCorner.CornerRadius = UDim.new(0, 8)
+	badgeCorner.CornerRadius = UDim.new(0, 7)
 	badgeCorner.Parent = stateBadge
 
 	local currentState = initialState
@@ -1695,7 +1823,7 @@ local function applyBoostModeChange()
 	scanWorkspaceBatch()
 end
 
-local _, updBoostV1 = createGlassToggle("Boost Fps v1 [For Play Game]", 60, CONFIG.BoostFpsV1Enabled, function(state)
+local _, updBoostV1 = createGlassToggle("Boost Fps v1 [For Play Game]", START_ROW_Y, CONFIG.BoostFpsV1Enabled, function(state)
 	CONFIG.BoostFpsV1Enabled = state
 	if state and CONFIG.BoostFpsV2Enabled then
 		CONFIG.BoostFpsV2Enabled = false
@@ -1707,7 +1835,7 @@ local _, updBoostV1 = createGlassToggle("Boost Fps v1 [For Play Game]", 60, CONF
 end)
 toggleUpdaters.boostV1 = updBoostV1
 
-local _, updBoostV2 = createGlassToggle("Boost Fps v2 [For Afk Farm]", 102, CONFIG.BoostFpsV2Enabled, function(state)
+local _, updBoostV2 = createGlassToggle("Boost Fps v2 [For Afk Farm]", START_ROW_Y + ROW_GAP, CONFIG.BoostFpsV2Enabled, function(state)
 	CONFIG.BoostFpsV2Enabled = state
 	if state and CONFIG.BoostFpsV1Enabled then
 		CONFIG.BoostFpsV1Enabled = false
@@ -1719,17 +1847,17 @@ local _, updBoostV2 = createGlassToggle("Boost Fps v2 [For Afk Farm]", 102, CONF
 end)
 toggleUpdaters.boostV2 = updBoostV2
 
-local _, updBlackScreen = createGlassToggle("Black Screen (RightShift)", 144, CONFIG.BlackScreenEnabled, function(state)
+local _, updBlackScreen = createGlassToggle(IS_MOBILE and "Black Screen" or "Black Screen (RightShift)", START_ROW_Y + ROW_GAP * 2, CONFIG.BlackScreenEnabled, function(state)
 	setBlackScreen(state)
 end)
 toggleUpdaters.blackScreen = updBlackScreen
 
-local _, updAutoExec = createGlassToggle("Autoexec khi đổi Server", 186, CONFIG.AutoExecOnTeleport, function(state)
+local _, updAutoExec = createGlassToggle("Autoexec khi đổi Server", START_ROW_Y + ROW_GAP * 3, CONFIG.AutoExecOnTeleport, function(state)
 	CONFIG.AutoExecOnTeleport = state
 end)
 toggleUpdaters.autoExec = updAutoExec
 
-local _, updAutoClick = createGlassToggle("Auto Click đánh thường", 228, CONFIG.AutoClickEnabled, function(state)
+local _, updAutoClick = createGlassToggle("Auto Click đánh thường", START_ROW_Y + ROW_GAP * 4, CONFIG.AutoClickEnabled, function(state)
 	CONFIG.AutoClickEnabled = state
 	if state then
 		refreshCombatRemotes(true)
@@ -1738,12 +1866,12 @@ end)
 toggleUpdaters.autoClick = updAutoClick
 
 -- ==========================================
--- MỤC SPAM KEY
+-- MỤC SPAM KEY (Có cuộn mượt trên Mobile)
 -- ==========================================
 local spamSection = Instance.new("Frame")
 spamSection.Name = "SpamKeySection"
-spamSection.Position = UDim2.fromOffset(12, SPAM_SECTION_Y)
-spamSection.Size = UDim2.new(1, -24, 0, 38)
+spamSection.Position = UDim2.fromOffset(10, SPAM_SECTION_Y)
+spamSection.Size = UDim2.new(1, -20, 0, 34)
 spamSection.BackgroundColor3 = Color3.fromRGB(22, 37, 65)
 spamSection.BackgroundTransparency = 0.3
 spamSection.BorderSizePixel = 0
@@ -1751,7 +1879,7 @@ spamSection.ZIndex = 21
 spamSection.Parent = bodyContainer
 
 local spamSecCorner = Instance.new("UICorner")
-spamSecCorner.CornerRadius = UDim.new(0, 12)
+spamSecCorner.CornerRadius = UDim.new(0, 11)
 spamSecCorner.Parent = spamSection
 
 local spamSecStroke = Instance.new("UIStroke")
@@ -1761,12 +1889,12 @@ spamSecStroke.Thickness = 1
 spamSecStroke.Parent = spamSection
 
 local spamHeaderTitle = Instance.new("TextLabel")
-spamHeaderTitle.Size = UDim2.new(1, -56, 0, 34)
-spamHeaderTitle.Position = UDim2.fromOffset(12, 0)
+spamHeaderTitle.Size = UDim2.new(1, -50, 0, 32)
+spamHeaderTitle.Position = UDim2.fromOffset(10, 0)
 spamHeaderTitle.BackgroundTransparency = 1
 spamHeaderTitle.TextXAlignment = Enum.TextXAlignment.Left
 spamHeaderTitle.Font = Enum.Font.GothamBold
-spamHeaderTitle.TextSize = 13
+spamHeaderTitle.TextSize = IS_MOBILE and 11.5 or 13
 spamHeaderTitle.TextColor3 = Color3.fromRGB(225, 242, 255)
 spamHeaderTitle.Text = "Spam Key"
 spamHeaderTitle.ZIndex = 22
@@ -1774,8 +1902,8 @@ spamHeaderTitle.Parent = spamSection
 
 local spamToggleExpandBtn = Instance.new("TextButton")
 spamToggleExpandBtn.Name = "SpamToggleExpand"
-spamToggleExpandBtn.Size = UDim2.fromOffset(26, 22)
-spamToggleExpandBtn.Position = UDim2.new(1, -34, 0, 6)
+spamToggleExpandBtn.Size = UDim2.fromOffset(24, 20)
+spamToggleExpandBtn.Position = UDim2.new(1, -31, 0, 6)
 spamToggleExpandBtn.BackgroundColor3 = Color3.fromRGB(0, 150, 240)
 spamToggleExpandBtn.BackgroundTransparency = 0.2
 spamToggleExpandBtn.BorderSizePixel = 0
@@ -1787,13 +1915,13 @@ spamToggleExpandBtn.ZIndex = 23
 spamToggleExpandBtn.Parent = spamSection
 
 local spamExpCorner = Instance.new("UICorner")
-spamExpCorner.CornerRadius = UDim.new(0, 7)
+spamExpCorner.CornerRadius = UDim.new(0, 6)
 spamExpCorner.Parent = spamToggleExpandBtn
 
 local spamInner = Instance.new("Frame")
 spamInner.Name = "SpamInner"
-spamInner.Position = UDim2.fromOffset(8, 36)
-spamInner.Size = UDim2.new(1, -16, 0, 100)
+spamInner.Position = UDim2.fromOffset(6, 33)
+spamInner.Size = UDim2.new(1, -12, 0, 90)
 spamInner.BackgroundTransparency = 1
 spamInner.Visible = CONFIG.SpamKeyExpanded
 spamInner.ZIndex = 22
@@ -1801,27 +1929,31 @@ spamInner.Parent = spamSection
 
 local addKeyBtn = Instance.new("TextButton")
 addKeyBtn.Name = "AddKeyButton"
-addKeyBtn.Size = UDim2.new(1, 0, 0, 28)
+addKeyBtn.Size = UDim2.new(1, 0, 0, 26)
 addKeyBtn.Position = UDim2.fromOffset(0, 0)
 addKeyBtn.BackgroundColor3 = Color3.fromRGB(0, 145, 235)
 addKeyBtn.BackgroundTransparency = 0.2
 addKeyBtn.BorderSizePixel = 0
 addKeyBtn.Font = Enum.Font.GothamBold
-addKeyBtn.TextSize = 12
+addKeyBtn.TextSize = 11.5
 addKeyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 addKeyBtn.Text = "Thêm key + (" .. tostring(#CONFIG.SpamKeys) .. "/" .. tostring(MAX_SPAM_KEYS) .. ")"
 addKeyBtn.ZIndex = 23
 addKeyBtn.Parent = spamInner
 
 local addKeyCorner = Instance.new("UICorner")
-addKeyCorner.CornerRadius = UDim.new(0, 8)
+addKeyCorner.CornerRadius = UDim.new(0, 7)
 addKeyCorner.Parent = addKeyBtn
 
-local keysListContainer = Instance.new("Frame")
+local keysListContainer = Instance.new("ScrollingFrame")
 keysListContainer.Name = "KeysListContainer"
-keysListContainer.Position = UDim2.fromOffset(0, 34)
+keysListContainer.Position = UDim2.fromOffset(0, 30)
 keysListContainer.Size = UDim2.new(1, 0, 0, 34)
 keysListContainer.BackgroundTransparency = 1
+keysListContainer.BorderSizePixel = 0
+keysListContainer.ScrollBarThickness = 3
+keysListContainer.ScrollBarImageColor3 = Color3.fromRGB(90, 190, 255)
+keysListContainer.CanvasSize = UDim2.fromOffset(0, 34)
 keysListContainer.ZIndex = 22
 keysListContainer.Parent = spamInner
 
@@ -1829,24 +1961,31 @@ local rebuildSpamKeyRows
 
 local function updateLayoutHeights()
 	local rowCount = #CONFIG.SpamKeys
+	local maxVisibleRows = IS_MOBILE and 3 or 5
+	local visibleRows = math.min(math.max(rowCount, 1), maxVisibleRows)
+	local totalContentHeight = math.max(rowCount, 1) * 32
+
 	addKeyBtn.Text = "Thêm key + (" .. tostring(rowCount) .. "/" .. tostring(MAX_SPAM_KEYS) .. ")"
 	spamToggleExpandBtn.Text = CONFIG.SpamKeyExpanded and "-" or "+"
 	spamInner.Visible = CONFIG.SpamKeyExpanded
 
-	local sectionHeight = 36
+	local sectionHeight = 34
 	if CONFIG.SpamKeyExpanded then
-		local listHeight = math.max(rowCount, 1) * 34
+		local listHeight = visibleRows * 32
 		keysListContainer.Size = UDim2.new(1, 0, 0, listHeight)
-		local innerHeight = 34 + listHeight + 4
-		spamInner.Size = UDim2.new(1, -16, 0, innerHeight)
-		sectionHeight = 36 + innerHeight + 6
+		keysListContainer.CanvasSize = UDim2.fromOffset(0, totalContentHeight)
+		local innerHeight = 30 + listHeight + 4
+		spamInner.Size = UDim2.new(1, -12, 0, innerHeight)
+		sectionHeight = 33 + innerHeight + 5
 	end
 
-	spamSection.Size = UDim2.new(1, -24, 0, sectionHeight)
-	currentExpandedHeight = SPAM_SECTION_Y + sectionHeight + 12
+	spamSection.Size = UDim2.new(1, -20, 0, sectionHeight)
+	currentExpandedHeight = SPAM_SECTION_Y + sectionHeight + 10
 
 	if not CONFIG.MenuMinimized then
 		mainGlass.Size = UDim2.fromOffset(MENU_WIDTH, currentExpandedHeight)
+		local cx, cy = clampPositionToScreen(mainGlass.Position.X.Offset, mainGlass.Position.Y.Offset, MENU_WIDTH, currentExpandedHeight)
+		mainGlass.Position = UDim2.fromOffset(cx, cy)
 	end
 end
 
@@ -1855,10 +1994,14 @@ rebuildSpamKeyRows = function()
 		child:Destroy()
 	end
 
+	local keyBoxW = IS_MOBILE and 58 or 78
+	local delayBoxW = IS_MOBILE and 84 or 96
+	local delayBoxX = keyBoxW + 8
+
 	for idx, entry in ipairs(CONFIG.SpamKeys) do
 		local rowFrame = Instance.new("Frame")
-		rowFrame.Size = UDim2.new(1, 0, 0, 30)
-		rowFrame.Position = UDim2.fromOffset(0, (idx - 1) * 34)
+		rowFrame.Size = UDim2.new(1, -4, 0, 28)
+		rowFrame.Position = UDim2.fromOffset(0, (idx - 1) * 32)
 		rowFrame.BackgroundColor3 = Color3.fromRGB(16, 28, 50)
 		rowFrame.BackgroundTransparency = 0.25
 		rowFrame.BorderSizePixel = 0
@@ -1866,18 +2009,18 @@ rebuildSpamKeyRows = function()
 		rowFrame.Parent = keysListContainer
 
 		local rfCorner = Instance.new("UICorner")
-		rfCorner.CornerRadius = UDim.new(0, 8)
+		rfCorner.CornerRadius = UDim.new(0, 7)
 		rfCorner.Parent = rowFrame
 
 		local keyBox = Instance.new("TextBox")
-		keyBox.Size = UDim2.fromOffset(78, 22)
-		keyBox.Position = UDim2.fromOffset(5, 4)
+		keyBox.Size = UDim2.fromOffset(keyBoxW, 20)
+		keyBox.Position = UDim2.fromOffset(4, 4)
 		keyBox.BackgroundColor3 = Color3.fromRGB(30, 48, 82)
 		keyBox.BorderSizePixel = 0
 		keyBox.Font = Enum.Font.GothamBold
-		keyBox.TextSize = 11.5
+		keyBox.TextSize = 11
 		keyBox.TextColor3 = Color3.fromRGB(240, 248, 255)
-		keyBox.PlaceholderText = "Key (VD: Z)"
+		keyBox.PlaceholderText = "Key"
 		keyBox.PlaceholderColor3 = Color3.fromRGB(130, 160, 200)
 		keyBox.Text = tostring(entry.key or "")
 		keyBox.ClearTextOnFocus = false
@@ -1885,39 +2028,39 @@ rebuildSpamKeyRows = function()
 		keyBox.Parent = rowFrame
 
 		local kbCorner = Instance.new("UICorner")
-		kbCorner.CornerRadius = UDim.new(0, 6)
+		kbCorner.CornerRadius = UDim.new(0, 5)
 		kbCorner.Parent = keyBox
 
 		local delayBox = Instance.new("TextBox")
-		delayBox.Size = UDim2.fromOffset(96, 22)
-		delayBox.Position = UDim2.fromOffset(88, 4)
+		delayBox.Size = UDim2.fromOffset(delayBoxW, 20)
+		delayBox.Position = UDim2.fromOffset(delayBoxX, 4)
 		delayBox.BackgroundColor3 = Color3.fromRGB(30, 48, 82)
 		delayBox.BorderSizePixel = 0
 		delayBox.Font = Enum.Font.GothamSemibold
-		delayBox.TextSize = 11
+		delayBox.TextSize = 10.5
 		delayBox.TextColor3 = Color3.fromRGB(220, 240, 255)
-		delayBox.PlaceholderText = "Delay: ms"
+		delayBox.PlaceholderText = "Delay"
 		delayBox.PlaceholderColor3 = Color3.fromRGB(130, 160, 200)
-		delayBox.Text = "Delay: " .. tostring(entry.delayMs or 2000) .. "ms"
+		delayBox.Text = tostring(entry.delayMs or 2000) .. "ms"
 		delayBox.ClearTextOnFocus = false
 		delayBox.ZIndex = 24
 		delayBox.Parent = rowFrame
 
 		local dbCorner = Instance.new("UICorner")
-		dbCorner.CornerRadius = UDim.new(0, 6)
+		dbCorner.CornerRadius = UDim.new(0, 5)
 		dbCorner.Parent = delayBox
 
 		local toggleBtn = Instance.new("TextButton")
-		toggleBtn.Size = UDim2.fromOffset(48, 22)
-		toggleBtn.Position = UDim2.new(1, -78, 0, 4)
+		toggleBtn.Size = UDim2.fromOffset(42, 20)
+		toggleBtn.Position = UDim2.new(1, -68, 0, 4)
 		toggleBtn.BorderSizePixel = 0
 		toggleBtn.Font = Enum.Font.GothamBold
-		toggleBtn.TextSize = 10.5
+		toggleBtn.TextSize = 10
 		toggleBtn.ZIndex = 24
 		toggleBtn.Parent = rowFrame
 
 		local tbCorner = Instance.new("UICorner")
-		tbCorner.CornerRadius = UDim.new(0, 6)
+		tbCorner.CornerRadius = UDim.new(0, 5)
 		tbCorner.Parent = toggleBtn
 
 		local function refreshRowToggle()
@@ -1935,20 +2078,20 @@ rebuildSpamKeyRows = function()
 		refreshRowToggle()
 
 		local delBtn = Instance.new("TextButton")
-		delBtn.Size = UDim2.fromOffset(22, 22)
-		delBtn.Position = UDim2.new(1, -26, 0, 4)
+		delBtn.Size = UDim2.fromOffset(20, 20)
+		delBtn.Position = UDim2.new(1, -23, 0, 4)
 		delBtn.BackgroundColor3 = Color3.fromRGB(150, 48, 65)
 		delBtn.BackgroundTransparency = 0.2
 		delBtn.BorderSizePixel = 0
 		delBtn.Font = Enum.Font.GothamBold
-		delBtn.TextSize = 11
+		delBtn.TextSize = 10.5
 		delBtn.TextColor3 = Color3.fromRGB(255, 230, 235)
 		delBtn.Text = "X"
 		delBtn.ZIndex = 24
 		delBtn.Parent = rowFrame
 
 		local delCorner = Instance.new("UICorner")
-		delCorner.CornerRadius = UDim.new(0, 6)
+		delCorner.CornerRadius = UDim.new(0, 5)
 		delCorner.Parent = delBtn
 
 		keyBox.FocusLost:Connect(function()
@@ -1975,7 +2118,7 @@ rebuildSpamKeyRows = function()
 				ms = 10
 			end
 			entry.delayMs = math.floor(ms)
-			delayBox.Text = "Delay: " .. tostring(entry.delayMs) .. "ms"
+			delayBox.Text = tostring(entry.delayMs) .. "ms"
 			saveConfig()
 		end)
 
@@ -2065,14 +2208,16 @@ Lighting.DescendantAdded:Connect(function(desc)
 	end
 end)
 
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if not isCurrentSession() then
-		return
-	end
-	if gameProcessed or isTypingOrChatting() then
-		return
-	end
-	if input.KeyCode == CONFIG.BlackScreenToggleKey then
-		setBlackScreen(not CONFIG.BlackScreenEnabled)
-	end
-end)
+if not IS_MOBILE then
+	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+		if not isCurrentSession() then
+			return
+		end
+		if gameProcessed or isTypingOrChatting() then
+			return
+		end
+		if input.KeyCode == CONFIG.BlackScreenToggleKey then
+			setBlackScreen(not CONFIG.BlackScreenEnabled)
+		end
+	end)
+end
