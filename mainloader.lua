@@ -1,6 +1,6 @@
 -- ==========================================
--- LIQUID GLASS FPS v7 - INSTANT ZERO-STUTTER
--- Tối ưu đa nền tảng: PC Executor & Mobile Executor (iOS / Android)
+-- LIQUID GLASS FPS v11 - BOOST FPS v1 & v2
+-- Gộp xoá map + xoá hiệu ứng + chống màn đỏ Blox Fruits + khôi phục 100%
 -- ==========================================
 if not game:IsLoaded() then
 	game.Loaded:Wait()
@@ -22,7 +22,6 @@ end
 
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
--- Nhận diện thiết bị chính xác (Mobile Touch vs PC)
 local IS_MOBILE = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 if not IS_MOBILE then
 	pcall(function()
@@ -33,7 +32,6 @@ if not IS_MOBILE then
 	end)
 end
 
--- Chỉ lấy VirtualInputManager trên PC; trên Mobile tuyệt đối không gọi để tránh bật trỏ chuột & đổi UI game sang PC
 local VirtualInputManager = nil
 if not IS_MOBILE then
 	pcall(function()
@@ -643,12 +641,29 @@ local function restartSpamLoops()
 	end
 end
 
--- 5. Boost FPS v7: Tức thì (0ms delay khi bấm nút), chỉ chỉnh Lighting, Terrain & Effect có chọn lọc, KHÔNG duyệt cả map gây khựng
-local originalEffectState = setmetatable({}, { __mode = "k" })
+-- ==========================================
+-- 5. BOOST FPS v11: GỘP XOÁ MAP + XOÁ HIỆU ỨNG
+-- - Boost Fps v1 [For Play Game]:
+--     Map thành khối đơn giản đồ hoạ siêu cấp thấp của Roblox (SmoothPlastic, tắt texture/decal/mesh/detail, giữ vị trí đứng vững)
+--     Xoá/tắt 95% hiệu ứng (giữ lại ~5% hiệu ứng nhẹ để nhìn rõ hướng/đòn đánh khi chơi)
+--     Tắt -> khôi phục về nguyên bản (tránh lỗi màn đỏ Blox Fruits)
+-- - Boost Fps v2 [For Afk Farm]:
+--     Thay 100% map thành những khối tàng hình (Transparency = 1) đứng được đúng vị trí (CanCollide giữ nguyên/đứng được)
+--     Xoá/tắt 100% hiệu ứng skill (ParticleEmitter, Trail, Beam, Fire, Smoke, Sparkles, Explosion, đèn)
+--     Tắt -> khôi phục về nguyên bản (tránh lỗi màn đỏ Blox Fruits)
+-- ==========================================
+local trackedMapParts = setmetatable({}, { __mode = "k" })
+local originalPartProps = setmetatable({}, { __mode = "k" })
+local trackedMapVisuals = setmetatable({}, { __mode = "k" })
+local originalMapVisualProps = setmetatable({}, { __mode = "k" })
+local trackedEffects = setmetatable({}, { __mode = "k" })
+local originalEffectProps = setmetatable({}, { __mode = "k" })
+
 local originalLightingProps = nil
 local originalLightingChildren = setmetatable({}, { __mode = "k" })
 local originalTerrainProps = nil
 local boostGen = 0
+local effectCounter = 0
 
 local function getActiveBoostMode()
 	if CONFIG.BoostFpsV2Enabled then
@@ -659,27 +674,85 @@ local function getActiveBoostMode()
 	return 0
 end
 
-local function captureOriginalLighting()
+local function isProtectedInstance(obj)
+	if not obj then
+		return true
+	end
+	if obj == Workspace or obj == Lighting or obj == Players or obj == CoreGui or obj == ReplicatedStorage then
+		return true
+	end
+	if obj:IsA("Terrain") or obj:IsA("Camera") or obj:IsA("Player") or obj:IsA("PlayerGui") or obj:IsA("Backpack") then
+		return true
+	end
+	if obj:FindFirstAncestorOfClass("Player") then
+		return true
+	end
+	return false
+end
+
+local function isInsidePlayerCharacter(obj)
+	local char = LocalPlayer.Character
+	if char and (obj == char or obj:IsDescendantOf(char)) then
+		return true
+	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character and (obj == plr.Character or obj:IsDescendantOf(plr.Character)) then
+			return true
+		end
+	end
+	return false
+end
+
+local function isInsideCharacterModel(obj)
+	if isInsidePlayerCharacter(obj) then
+		return true
+	end
+	local current = obj and obj.Parent
+	while current and current ~= Workspace do
+		if current:IsA("Model") and current:FindFirstChildOfClass("Humanoid") then
+			return true
+		end
+		current = current.Parent
+	end
+	return false
+end
+
+local function isMapPartCandidate(obj)
+	if not obj or not obj:IsA("BasePart") then
+		return false
+	end
+	if isProtectedInstance(obj) or isInsideCharacterModel(obj) then
+		return false
+	end
+	-- Không làm biến mất Tool trên tay nhân vật đang cầm
+	if obj:FindFirstAncestorOfClass("Tool") then
+		return false
+	end
+	return true
+end
+
+local function captureLightingOnce()
 	if originalLightingProps == nil then
 		pcall(function()
 			originalLightingProps = {
 				GlobalShadows = Lighting.GlobalShadows,
 				EnvironmentDiffuseScale = Lighting.EnvironmentDiffuseScale,
 				EnvironmentSpecularScale = Lighting.EnvironmentSpecularScale,
-				FogEnd = Lighting.FogEnd,
-				FogStart = Lighting.FogStart,
-				FogColor = Lighting.FogColor,
+				Brightness = Lighting.Brightness,
 				Ambient = Lighting.Ambient,
 				OutdoorAmbient = Lighting.OutdoorAmbient,
 				ColorShift_Top = Lighting.ColorShift_Top,
 				ColorShift_Bottom = Lighting.ColorShift_Bottom,
+				FogEnd = Lighting.FogEnd,
+				FogStart = Lighting.FogStart,
+				FogColor = Lighting.FogColor,
 			}
 		end)
 	end
 
 	for _, child in ipairs(Lighting:GetChildren()) do
-		if child.Name ~= "FPS_Boost_Neutral_CC" and originalLightingChildren[child] == nil then
-			if child:IsA("PostEffect") or child:IsA("Atmosphere") then
+		if child.Name ~= "LG_Boost_Neutral_CC" and originalLightingChildren[child] == nil then
+			if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Sky") then
 				local snap = {}
 				pcall(function()
 					if child:IsA("PostEffect") then
@@ -704,10 +777,9 @@ local function captureOriginalLighting()
 	end
 end
 
-local function applyLightingAndWaterInstant()
-	captureOriginalLighting()
-	local mode = getActiveBoostMode()
-
+-- Khôi phục Lighting sạch sẽ, tránh hiện tượng màn hình ám đỏ rực sau khi tắt Boost/Xoá map
+local function sanitizeLightingAndRestore(mode)
+	captureLightingOnce()
 	pcall(function()
 		local terrain = Workspace:FindFirstChildOfClass("Terrain")
 		if terrain then
@@ -740,7 +812,7 @@ local function applyLightingAndWaterInstant()
 			Lighting.ColorShift_Bottom = Color3.new(0, 0, 0)
 
 			for _, child in ipairs(Lighting:GetChildren()) do
-				if child.Name ~= "FPS_Boost_Neutral_CC" then
+				if child.Name ~= "LG_Boost_Neutral_CC" then
 					if child:IsA("PostEffect") then
 						child.Enabled = false
 					elseif child:IsA("Atmosphere") then
@@ -751,49 +823,62 @@ local function applyLightingAndWaterInstant()
 				end
 			end
 
-			local cc = Lighting:FindFirstChild("FPS_Boost_Neutral_CC") or Instance.new("ColorCorrectionEffect")
-			cc.Name = "FPS_Boost_Neutral_CC"
-			cc.Saturation = (mode == 2) and -1 or -0.25
-			cc.TintColor = Color3.new(1, 1, 1)
+			local cc = Lighting:FindFirstChild("LG_Boost_Neutral_CC") or Instance.new("ColorCorrectionEffect")
+			cc.Name = "LG_Boost_Neutral_CC"
+			cc.TintColor = Color3.fromRGB(255, 255, 255)
+			cc.Saturation = 0
 			cc.Contrast = 0
 			cc.Brightness = 0
 			cc.Enabled = true
 			cc.Parent = Lighting
 		else
-			local cc = Lighting:FindFirstChild("FPS_Boost_Neutral_CC")
+			local cc = Lighting:FindFirstChild("LG_Boost_Neutral_CC")
 			if cc then
 				cc.Enabled = false
 				cc:Destroy()
 			end
+
 			if originalLightingProps then
 				Lighting.GlobalShadows = originalLightingProps.GlobalShadows
 				Lighting.EnvironmentDiffuseScale = originalLightingProps.EnvironmentDiffuseScale
 				Lighting.EnvironmentSpecularScale = originalLightingProps.EnvironmentSpecularScale
-				Lighting.FogEnd = originalLightingProps.FogEnd
-				Lighting.FogStart = originalLightingProps.FogStart
-				Lighting.FogColor = originalLightingProps.FogColor
+				Lighting.Brightness = originalLightingProps.Brightness
 				Lighting.Ambient = originalLightingProps.Ambient
 				Lighting.OutdoorAmbient = originalLightingProps.OutdoorAmbient
 				Lighting.ColorShift_Top = originalLightingProps.ColorShift_Top
 				Lighting.ColorShift_Bottom = originalLightingProps.ColorShift_Bottom
+				Lighting.FogEnd = originalLightingProps.FogEnd
+				Lighting.FogStart = originalLightingProps.FogStart
+				Lighting.FogColor = originalLightingProps.FogColor
 			end
+
 			for _, child in ipairs(Lighting:GetChildren()) do
-				local snap = originalLightingChildren[child]
-				if snap then
-					if child:IsA("PostEffect") and snap.Enabled ~= nil then
-						child.Enabled = snap.Enabled
-					end
-					if child:IsA("ColorCorrectionEffect") then
-						if snap.TintColor then child.TintColor = snap.TintColor end
-						if snap.Saturation ~= nil then child.Saturation = snap.Saturation end
-						if snap.Contrast ~= nil then child.Contrast = snap.Contrast end
-						if snap.Brightness ~= nil then child.Brightness = snap.Brightness end
-					elseif child:IsA("Atmosphere") then
-						if snap.Density ~= nil then child.Density = snap.Density end
-						if snap.Haze ~= nil then child.Haze = snap.Haze end
-						if snap.Glare ~= nil then child.Glare = snap.Glare end
-						if snap.Color then child.Color = snap.Color end
-						if snap.Decay then child.Decay = snap.Decay end
+				if child.Name ~= "LG_Boost_Neutral_CC" then
+					local snap = originalLightingChildren[child]
+					if snap then
+						if child:IsA("PostEffect") and snap.Enabled ~= nil then
+							child.Enabled = snap.Enabled
+						end
+						if child:IsA("ColorCorrectionEffect") then
+							-- Nếu ColorCorrection cũ bị tint đỏ gắt (R cao, G/B thấp), đưa về trắng trung tính để không bị màn đỏ
+							local t = snap.TintColor
+							if t and t.R > 0.85 and t.G < 0.35 and t.B < 0.35 then
+								child.TintColor = Color3.fromRGB(255, 255, 255)
+							elseif t then
+								child.TintColor = t
+							end
+							if snap.Saturation ~= nil then child.Saturation = snap.Saturation end
+							if snap.Contrast ~= nil then child.Contrast = snap.Contrast end
+							if snap.Brightness ~= nil then child.Brightness = snap.Brightness end
+						elseif child:IsA("Atmosphere") then
+							if snap.Density ~= nil then child.Density = snap.Density end
+							if snap.Haze ~= nil then child.Haze = snap.Haze end
+							if snap.Glare ~= nil then child.Glare = snap.Glare end
+							if snap.Color then child.Color = snap.Color end
+							if snap.Decay then child.Decay = snap.Decay end
+						end
+					elseif child:IsA("ColorCorrectionEffect") then
+						child.TintColor = Color3.fromRGB(255, 255, 255)
 					end
 				end
 			end
@@ -801,104 +886,257 @@ local function applyLightingAndWaterInstant()
 	end)
 end
 
-local function isInsideCharacterModel(obj)
-	local current = obj and obj.Parent
-	while current and current ~= Workspace do
-		if current:IsA("Model") and current:FindFirstChildOfClass("Humanoid") then
-			return true
-		end
-		current = current.Parent
-	end
-	return false
-end
-
-local function applyEffectToObj(obj, mode)
-	if isInsideCharacterModel(obj) then
+local function applyMapPartBoost(part, mode)
+	if not isMapPartCandidate(part) then
 		return
 	end
-	if originalEffectState[obj] == nil then
+
+	if originalPartProps[part] == nil then
+		local snap = {
+			Material = part.Material,
+			Transparency = part.Transparency,
+			Reflectance = part.Reflectance,
+			CanCollide = part.CanCollide,
+			CastShadow = part.CastShadow,
+		}
+		if part:IsA("Part") then
+			snap.Shape = part.Shape
+		end
+		if part:IsA("MeshPart") then
+			snap.TextureID = part.TextureID
+		end
+		originalPartProps[part] = snap
+	end
+
+	trackedMapParts[part] = true
+	local orig = originalPartProps[part]
+
+	if mode == 1 then
+		-- Boost Fps v1 [For Play Game]:
+		-- Chỉ biến thành những khối đơn giản đồ hoạ siêu thấp của Roblox, KHÔNG xoá/làm mất khối map
+		part.Material = Enum.Material.SmoothPlastic
+		part.Reflectance = 0
+		part.CastShadow = false
+		part.Transparency = orig.Transparency
+		if part:IsA("MeshPart") then
+			part.TextureID = ""
+		end
+	elseif mode == 2 then
+		-- Boost Fps v2 [For Afk Farm]:
+		-- Thay 100% map thành những khối tàng hình (Transparency = 1) đứng được đúng vị trí
+		part.Material = Enum.Material.SmoothPlastic
+		part.Reflectance = 0
+		part.CastShadow = false
+		part.Transparency = 1
+		-- Nếu ban đầu là khối rắn thì giữ CanCollide = true để đứng vững đúng vị trí
+		if orig.CanCollide == true then
+			part.CanCollide = true
+		end
+	end
+end
+
+local function applyMapVisualBoost(obj, mode)
+	if not obj or isProtectedInstance(obj) or isInsideCharacterModel(obj) then
+		return
+	end
+	if obj:FindFirstAncestorOfClass("Tool") then
+		return
+	end
+
+	if obj:IsA("Decal") or obj:IsA("Texture") then
+		if originalMapVisualProps[obj] == nil then
+			originalMapVisualProps[obj] = { Transparency = obj.Transparency }
+		end
+		trackedMapVisuals[obj] = true
+		if mode == 1 or mode == 2 then
+			obj.Transparency = 1
+		end
+	elseif obj:IsA("SpecialMesh") then
+		if originalMapVisualProps[obj] == nil then
+			originalMapVisualProps[obj] = { TextureId = obj.TextureId }
+		end
+		trackedMapVisuals[obj] = true
+		if mode == 1 or mode == 2 then
+			obj.TextureId = ""
+		end
+	end
+end
+
+local function isEffectInstance(obj)
+	return obj:IsA("ParticleEmitter")
+		or obj:IsA("Trail")
+		or obj:IsA("Beam")
+		or obj:IsA("Fire")
+		or obj:IsA("Smoke")
+		or obj:IsA("Sparkles")
+		or obj:IsA("Explosion")
+		or obj:IsA("PointLight")
+		or obj:IsA("SpotLight")
+		or obj:IsA("SurfaceLight")
+end
+
+local function applyEffectBoost(obj, mode)
+	if not obj or not isEffectInstance(obj) then
+		return
+	end
+	if isProtectedInstance(obj) then
+		return
+	end
+	-- Không tắt hiệu ứng trên chính nhân vật của người chơi để tránh gây lỗi/màn đỏ
+	if isInsidePlayerCharacter(obj) then
+		return
+	end
+
+	if originalEffectProps[obj] == nil then
 		local snap = {}
 		if obj:IsA("ParticleEmitter") then
 			snap.Enabled = obj.Enabled
 			snap.Rate = obj.Rate
-		elseif obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+			snap.LightEmission = obj.LightEmission
+			snap.Transparency = obj.Transparency
+		elseif obj:IsA("Trail") or obj:IsA("Beam") then
 			snap.Enabled = obj.Enabled
+			snap.Transparency = obj.Transparency
+			snap.LightEmission = obj.LightEmission
+		elseif obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+			snap.Enabled = obj.Enabled
+		elseif obj:IsA("Explosion") then
+			snap.Visible = obj.Visible
 		end
-		originalEffectState[obj] = snap
+		originalEffectProps[obj] = snap
 	end
 
-	if obj:IsA("ParticleEmitter") then
-		if mode == 2 then
+	trackedEffects[obj] = true
+	effectCounter = effectCounter + 1
+	local origEff = originalEffectProps[obj]
+
+	if mode == 2 then
+		-- Boost Fps v2 [For Afk Farm]: Xoá/tắt 100% hiệu ứng skill
+		if obj:IsA("ParticleEmitter") then
 			obj.Enabled = false
 			obj.Rate = 0
-		elseif mode == 1 then
-			local origRate = originalEffectState[obj].Rate or 10
-			obj.Rate = math.max(origRate * 0.15, 0)
-		end
-	elseif obj:IsA("Trail") or obj:IsA("Beam") then
-		if mode == 2 then
+			pcall(function() obj:Clear() end)
+		elseif obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
 			obj.Enabled = false
-		end
-	elseif obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
-		if mode > 0 then
-			obj.Enabled = false
-		end
-	elseif obj:IsA("Explosion") then
-		if mode > 0 then
+		elseif obj:IsA("Explosion") then
 			obj.Visible = false
 		end
-	end
-end
-
-local function restoreEffectsInstant()
-	for obj, snap in pairs(originalEffectState) do
-		pcall(function()
-			if obj and obj.Parent then
-				if obj:IsA("ParticleEmitter") then
-					if snap.Enabled ~= nil then obj.Enabled = snap.Enabled end
-					if snap.Rate ~= nil then obj.Rate = snap.Rate end
-				elseif snap.Enabled ~= nil and (obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight")) then
-					obj.Enabled = snap.Enabled
-				end
+	elseif mode == 1 then
+		-- Boost Fps v1 [For Play Game]: Xoá/làm mờ 90% hiệu ứng (chỉ giữ lại 10% và làm mờ nhạt để đỡ rối mắt)
+		local keepTenPercent = (effectCounter % 10 == 0)
+		if obj:IsA("ParticleEmitter") then
+			if keepTenPercent then
+				local baseRate = origEff.Rate or 10
+				obj.Rate = math.max(math.floor(baseRate * 0.1), 1)
+				obj.LightEmission = 0
+				obj.Transparency = NumberSequence.new(0.88, 0.96)
+			else
+				obj.Enabled = false
+				obj.Rate = 0
+				pcall(function() obj:Clear() end)
 			end
-		end)
+		elseif obj:IsA("Trail") or obj:IsA("Beam") then
+			if keepTenPercent then
+				obj.Enabled = true
+				obj.LightEmission = 0
+				obj.Transparency = NumberSequence.new(0.88, 0.96)
+			else
+				obj.Enabled = false
+			end
+		elseif obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+			obj.Enabled = false
+		elseif obj:IsA("Explosion") then
+			obj.Visible = false
+			pcall(function() obj.BlastRadius = 0 end)
+		end
 	end
-	table.clear(originalEffectState)
 end
 
--- Chuyển chế độ tức thì (0ms khựng), chỉ quét nhẹ từng chunk siêu nhỏ (800 object/nhịp) ở nền khi bật
-local function setBoostModeInstant()
+local function restoreAllBoostChanges()
+	for part in pairs(trackedMapParts) do
+		local snap = originalPartProps[part]
+		if snap and part and part.Parent then
+			pcall(function()
+				part.Material = snap.Material
+				part.Transparency = snap.Transparency
+				part.Reflectance = snap.Reflectance
+				part.CanCollide = snap.CanCollide
+				part.CastShadow = snap.CastShadow
+				if snap.TextureID ~= nil and part:IsA("MeshPart") then
+					part.TextureID = snap.TextureID
+				end
+			end)
+		end
+	end
+	table.clear(trackedMapParts)
+
+	for vis in pairs(trackedMapVisuals) do
+		local snap = originalMapVisualProps[vis]
+		if snap and vis and vis.Parent then
+			pcall(function()
+				if snap.Transparency ~= nil and (vis:IsA("Decal") or vis:IsA("Texture")) then
+					vis.Transparency = snap.Transparency
+				elseif snap.TextureId ~= nil and vis:IsA("SpecialMesh") then
+					vis.TextureId = snap.TextureId
+				end
+			end)
+		end
+	end
+	table.clear(trackedMapVisuals)
+
+	for eff in pairs(trackedEffects) do
+		local snap = originalEffectProps[eff]
+		if snap and eff and eff.Parent then
+			pcall(function()
+				if eff:IsA("ParticleEmitter") then
+					if snap.Rate ~= nil then eff.Rate = snap.Rate end
+					if snap.LightEmission ~= nil then eff.LightEmission = snap.LightEmission end
+					if snap.Transparency ~= nil then eff.Transparency = snap.Transparency end
+					if snap.Enabled ~= nil then eff.Enabled = snap.Enabled end
+				elseif eff:IsA("Trail") or eff:IsA("Beam") then
+					if snap.LightEmission ~= nil then eff.LightEmission = snap.LightEmission end
+					if snap.Transparency ~= nil then eff.Transparency = snap.Transparency end
+					if snap.Enabled ~= nil then eff.Enabled = snap.Enabled end
+				elseif snap.Enabled ~= nil and (eff:IsA("Fire") or eff:IsA("Smoke") or eff:IsA("Sparkles") or eff:IsA("PointLight") or eff:IsA("SpotLight") or eff:IsA("SurfaceLight")) then
+					eff.Enabled = snap.Enabled
+				elseif snap.Visible ~= nil and eff:IsA("Explosion") then
+					eff.Visible = snap.Visible
+				end
+			end)
+		end
+	end
+	table.clear(trackedEffects)
+	sanitizeLightingAndRestore(0)
+end
+
+local function applyBoostModeNow()
 	boostGen = boostGen + 1
 	local myGen = boostGen
-	applyLightingAndWaterInstant()
 	local mode = getActiveBoostMode()
+
 	if mode == 0 then
-		restoreEffectsInstant()
+		restoreAllBoostChanges()
 		return
 	end
 
+	sanitizeLightingAndRestore(mode)
+
 	task.spawn(function()
 		local all = Workspace:GetDescendants()
-		local chunk = 800
+		local batchSize = 1500
 		for i = 1, #all do
 			if not isCurrentSession() or boostGen ~= myGen or getActiveBoostMode() ~= mode then
 				return
 			end
 			local obj = all[i]
-			if obj:IsA("ParticleEmitter")
-				or obj:IsA("Trail")
-				or obj:IsA("Beam")
-				or obj:IsA("Fire")
-				or obj:IsA("Smoke")
-				or obj:IsA("Sparkles")
-				or obj:IsA("Explosion")
-				or obj:IsA("PointLight")
-				or obj:IsA("SpotLight")
-				or obj:IsA("SurfaceLight")
-			then
-				pcall(applyEffectToObj, obj, mode)
+			if isEffectInstance(obj) then
+				pcall(applyEffectBoost, obj, mode)
+			elseif obj:IsA("BasePart") then
+				pcall(applyMapPartBoost, obj, mode)
+			elseif obj:IsA("Decal") or obj:IsA("Texture") or obj:IsA("SpecialMesh") then
+				pcall(applyMapVisualBoost, obj, mode)
 			end
-			if i % chunk == 0 then
+			if i % batchSize == 0 then
 				task.wait()
 			end
 		end
@@ -913,18 +1151,12 @@ Workspace.DescendantAdded:Connect(function(desc)
 	if mode == 0 then
 		return
 	end
-	if desc:IsA("ParticleEmitter")
-		or desc:IsA("Trail")
-		or desc:IsA("Beam")
-		or desc:IsA("Fire")
-		or desc:IsA("Smoke")
-		or desc:IsA("Sparkles")
-		or desc:IsA("Explosion")
-		or desc:IsA("PointLight")
-		or desc:IsA("SpotLight")
-		or desc:IsA("SurfaceLight")
-	then
-		task.defer(applyEffectToObj, desc, mode)
+	if desc:IsA("BasePart") then
+		task.defer(applyMapPartBoost, desc, mode)
+	elseif desc:IsA("Decal") or desc:IsA("Texture") or desc:IsA("SpecialMesh") then
+		task.defer(applyMapVisualBoost, desc, mode)
+	elseif isEffectInstance(desc) then
+		task.defer(applyEffectBoost, desc, mode)
 	end
 end)
 
@@ -1303,7 +1535,7 @@ local function setBlackScreen(state)
 	saveConfig()
 end
 
-local _, updBoostV1 = createGlassToggle("Boost Fps v1 [For Play Game]", START_ROW_Y, CONFIG.BoostFpsV1Enabled, function(state)
+local _, updBoostV1 = createGlassToggle("Boost Fps v1[For Play Game]", START_ROW_Y, CONFIG.BoostFpsV1Enabled, function(state)
 	CONFIG.BoostFpsV1Enabled = state
 	if state and CONFIG.BoostFpsV2Enabled then
 		CONFIG.BoostFpsV2Enabled = false
@@ -1311,11 +1543,11 @@ local _, updBoostV1 = createGlassToggle("Boost Fps v1 [For Play Game]", START_RO
 			toggleUpdaters.boostV2(false)
 		end
 	end
-	setBoostModeInstant()
+	applyBoostModeNow()
 end)
 toggleUpdaters.boostV1 = updBoostV1
 
-local _, updBoostV2 = createGlassToggle("Boost Fps v2 [For Afk Farm]", START_ROW_Y + ROW_GAP, CONFIG.BoostFpsV2Enabled, function(state)
+local _, updBoostV2 = createGlassToggle("Boost Fps v2[For Afk Farm]", START_ROW_Y + ROW_GAP, CONFIG.BoostFpsV2Enabled, function(state)
 	CONFIG.BoostFpsV2Enabled = state
 	if state and CONFIG.BoostFpsV1Enabled then
 		CONFIG.BoostFpsV1Enabled = false
@@ -1323,7 +1555,7 @@ local _, updBoostV2 = createGlassToggle("Boost Fps v2 [For Afk Farm]", START_ROW
 			toggleUpdaters.boostV1(false)
 		end
 	end
-	setBoostModeInstant()
+	applyBoostModeNow()
 end)
 toggleUpdaters.boostV2 = updBoostV2
 
@@ -1650,10 +1882,10 @@ rebuildSpamKeyRows()
 setMenuMinimized(CONFIG.MenuMinimized, true)
 restartSpamLoops()
 
-captureOriginalLighting()
+captureLightingOnce()
 setBlackScreen(CONFIG.BlackScreenEnabled)
 if getActiveBoostMode() > 0 then
-	setBoostModeInstant()
+	applyBoostModeNow()
 end
 
 if not IS_MOBILE then
