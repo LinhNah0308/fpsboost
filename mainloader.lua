@@ -1,5 +1,5 @@
 -- ==========================================
--- AUTOEXEC: LIQUID GLASS FPS + BOOST FPS V1/V2 + RESTORE-SAFE + AUTO CLICK + SPAMMER
+-- LIQUID GLASS FPS v7 - INSTANT ZERO-STUTTER
 -- Tối ưu đa nền tảng: PC Executor & Mobile Executor (iOS / Android)
 -- ==========================================
 if not game:IsLoaded() then
@@ -8,7 +8,6 @@ end
 
 local Players = game:GetService("Players")
 local Lighting = game:GetService("Lighting")
-local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
@@ -23,7 +22,7 @@ end
 
 local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
 
--- Nhận diện thiết bị & Executor (Mobile Touch vs PC)
+-- Nhận diện thiết bị chính xác (Mobile Touch vs PC)
 local IS_MOBILE = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 if not IS_MOBILE then
 	pcall(function()
@@ -34,7 +33,7 @@ if not IS_MOBILE then
 	end)
 end
 
--- Lấy VirtualInputManager an toàn (tránh gọi trên mobile làm bật con trỏ chuột giả & đổi UI game sang PC)
+-- Chỉ lấy VirtualInputManager trên PC; trên Mobile tuyệt đối không gọi để tránh bật trỏ chuột & đổi UI game sang PC
 local VirtualInputManager = nil
 if not IS_MOBILE then
 	pcall(function()
@@ -71,10 +70,6 @@ local MAX_SPAM_KEYS = 10
 local CURRENT_SESSION = tostring(os.clock()) .. "_" .. tostring(math.random(100000, 999999))
 
 local function cleanupOldOwnMenus()
-	pcall(function()
-		RunService:UnbindFromRenderStep("LiquidGlassNoCameraShake")
-	end)
-
 	local containers = { PlayerGui }
 	pcall(function()
 		if gethui then
@@ -110,24 +105,23 @@ end)
 
 local CONFIG = {
 	BoostFpsV1Enabled = false,
-	BoostFpsV2Enabled = true,
+	BoostFpsV2Enabled = false,
 	AutoClickEnabled = false,
-	AutoClickDelayMs = 120,
+	AutoClickDelayMs = 140,
 	BlackScreenEnabled = false,
 	AutoExecOnTeleport = true,
 	MenuMinimized = false,
-	MenuPosX = IS_MOBILE and 16 or 40,
-	MenuPosY = IS_MOBILE and 58 or 90,
+	MenuPosX = IS_MOBILE and 14 or 40,
+	MenuPosY = IS_MOBILE and 64 or 90,
 	SpamKeyExpanded = not IS_MOBILE,
 	SpamKeys = {
 		{ key = "Z", delayMs = 2000, enabled = true },
 	},
 	PauseSpamOnBlackScreen = false,
 	BlackScreenToggleKey = Enum.KeyCode.RightShift,
-	BatchSize = IS_MOBILE and 180 or 250,
 }
 
--- 1. Hệ thống Auto lưu & khôi phục toàn bộ Config
+-- 1. Lưu & tải Config
 local function sanitizeSpamKeys(list)
 	local clean = {}
 	if type(list) == "table" then
@@ -144,8 +138,8 @@ local function sanitizeSpamKeys(list)
 					k = "Z"
 				end
 				local d = tonumber(item.delayMs) or 2000
-				if d < 10 then
-					d = 10
+				if d < 20 then
+					d = 20
 				end
 				table.insert(clean, {
 					key = k,
@@ -166,12 +160,12 @@ local function buildConfigSnapshot()
 		BoostFpsV1Enabled = CONFIG.BoostFpsV1Enabled == true,
 		BoostFpsV2Enabled = CONFIG.BoostFpsV2Enabled == true,
 		AutoClickEnabled = CONFIG.AutoClickEnabled == true,
-		AutoClickDelayMs = math.max(tonumber(CONFIG.AutoClickDelayMs) or 120, 20),
+		AutoClickDelayMs = math.max(tonumber(CONFIG.AutoClickDelayMs) or 140, 20),
 		BlackScreenEnabled = CONFIG.BlackScreenEnabled == true,
 		AutoExecOnTeleport = CONFIG.AutoExecOnTeleport == true,
 		MenuMinimized = CONFIG.MenuMinimized == true,
-		MenuPosX = math.floor(tonumber(CONFIG.MenuPosX) or (IS_MOBILE and 16 or 40)),
-		MenuPosY = math.floor(tonumber(CONFIG.MenuPosY) or (IS_MOBILE and 58 or 90)),
+		MenuPosX = math.floor(tonumber(CONFIG.MenuPosX) or (IS_MOBILE and 14 or 40)),
+		MenuPosY = math.floor(tonumber(CONFIG.MenuPosY) or (IS_MOBILE and 64 or 90)),
 		SpamKeyExpanded = CONFIG.SpamKeyExpanded == true,
 		SpamKeys = sanitizeSpamKeys(CONFIG.SpamKeys),
 	}
@@ -235,13 +229,11 @@ local function saveConfig()
 	if not encoded then
 		return
 	end
-
 	pcall(function()
 		if getgenv then
 			getgenv()._LG_SAVED_CONFIG_JSON = encoded
 		end
 	end)
-
 	if writefile then
 		pcall(function()
 			writefile(CONFIG_FILE, encoded)
@@ -266,32 +258,28 @@ local function tryLoadFromJsonString(raw)
 end
 
 local function loadConfig()
-	local loadedFromTeleport = false
+	local loaded = false
 	pcall(function()
 		if getgenv and type(getgenv()._LG_SAVED_CONFIG_JSON) == "string" then
-			loadedFromTeleport = tryLoadFromJsonString(getgenv()._LG_SAVED_CONFIG_JSON)
+			loaded = tryLoadFromJsonString(getgenv()._LG_SAVED_CONFIG_JSON)
 		end
 	end)
-	if loadedFromTeleport then
+	if loaded then
 		return
 	end
-
 	if readfile and isfile then
-		local okMain = false
 		pcall(function()
 			if isfile(CONFIG_FILE) then
-				okMain = tryLoadFromJsonString(readfile(CONFIG_FILE))
+				loaded = tryLoadFromJsonString(readfile(CONFIG_FILE))
 			end
 		end)
-		if okMain then
-			return
+		if not loaded then
+			pcall(function()
+				if isfile(CONFIG_BACKUP_FILE) then
+					tryLoadFromJsonString(readfile(CONFIG_BACKUP_FILE))
+				end
+			end)
 		end
-
-		pcall(function()
-			if isfile(CONFIG_BACKUP_FILE) then
-				tryLoadFromJsonString(readfile(CONFIG_BACKUP_FILE))
-			end
-		end)
 	end
 end
 
@@ -299,7 +287,7 @@ loadConfig()
 CONFIG.SpamKeys = sanitizeSpamKeys(CONFIG.SpamKeys)
 saveConfig()
 
--- 2. Phát hiện trạng thái đang Chat / Nhập liệu / Đang thao tác chuột hoặc chạm cảm ứng
+-- 2. Kiểm soát nhập liệu & tương tác người dùng
 local lastChatOpenTime = 0
 local lastUserPointerActivity = 0
 
@@ -312,10 +300,7 @@ local function isTypingOrChatting()
 		lastChatOpenTime = os.clock()
 		return true
 	end
-	if (os.clock() - lastChatOpenTime) < 0.25 then
-		return true
-	end
-	return false
+	return (os.clock() - lastChatOpenTime) < 0.25
 end
 
 local function isUserInteractingPointer()
@@ -360,7 +345,7 @@ UserInputService.InputEnded:Connect(function(input)
 	end
 end)
 
--- 3. Đánh thường: kích hoạt Tool/Remote (Mobile không gửi VirtualInput mouse để tránh bật trỏ chuột & chuyển UI sang PC)
+-- 3. Auto Click đánh thường
 local IGNORE_REMOTE_KEYWORDS = {
 	"shop", "buy", "sell", "trade", "settings", "redeem", "code", "gift", "spin", "summon", "gacha", "delete", "kick", "ban", "reset"
 }
@@ -392,7 +377,7 @@ end
 
 local function refreshCombatRemotes(force)
 	local now = os.clock()
-	if not force and (now - lastRemoteScanTime) < 8 then
+	if not force and (now - lastRemoteScanTime) < 20 then
 		return
 	end
 	lastRemoteScanTime = now
@@ -419,26 +404,6 @@ local function refreshCombatRemotes(force)
 	cachedAttackRemotes = foundAttack
 end
 
-local function fireRemoteSafe(remote, ...)
-	if not remote or not remote.Parent then
-		return false
-	end
-	local args = { ... }
-	if remote:IsA("RemoteEvent") then
-		return pcall(function()
-			remote:FireServer(table.unpack(args))
-		end)
-	elseif remote:IsA("RemoteFunction") then
-		task.spawn(function()
-			pcall(function()
-				remote:InvokeServer(table.unpack(args))
-			end)
-		end)
-		return true
-	end
-	return false
-end
-
 local function performAutoBasicAttack()
 	if isTypingOrChatting() or isUserInteractingPointer() then
 		return
@@ -455,12 +420,26 @@ local function performAutoBasicAttack()
 		end
 	end
 
-	refreshCombatRemotes(false)
-	for _, remote in ipairs(cachedAttackRemotes) do
-		fireRemoteSafe(remote)
+	if #cachedAttackRemotes == 0 then
+		refreshCombatRemotes(false)
 	end
 
-	-- Chỉ giả lập click chuột trên PC; trên Mobile tuyệt đối không gửi sự kiện MouseButton để giữ nguyên UI Mobile
+	for _, remote in ipairs(cachedAttackRemotes) do
+		if remote and remote.Parent then
+			if remote:IsA("RemoteEvent") then
+				pcall(function()
+					remote:FireServer()
+				end)
+			elseif remote:IsA("RemoteFunction") then
+				task.spawn(function()
+					pcall(function()
+						remote:InvokeServer()
+					end)
+				end)
+			end
+		end
+	end
+
 	if IS_MOBILE or isTypingOrChatting() or isUserInteractingPointer() then
 		return
 	end
@@ -490,15 +469,15 @@ task.spawn(function()
 	while isCurrentSession() do
 		if CONFIG.AutoClickEnabled then
 			performAutoBasicAttack()
-			local waitSec = math.max((tonumber(CONFIG.AutoClickDelayMs) or 120) / 1000, 0.02)
+			local waitSec = math.max((tonumber(CONFIG.AutoClickDelayMs) or 140) / 1000, 0.03)
 			task.wait(waitSec)
 		else
-			task.wait(0.12)
+			task.wait(0.2)
 		end
 	end
 end)
 
--- 4. Chuyển đổi tên phím sang Enum.KeyCode & Spam Key (An toàn cho cả Mobile & PC)
+-- 4. Spam Key
 local NUMBER_KEY_MAP = {
 	["0"] = Enum.KeyCode.Zero,
 	["1"] = Enum.KeyCode.One,
@@ -538,7 +517,6 @@ local function resolveKeyCode(rawKey)
 	if trimmed == "" then
 		return nil
 	end
-
 	local upper = string.upper(trimmed)
 	if NUMBER_KEY_MAP[upper] then
 		return NUMBER_KEY_MAP[upper]
@@ -549,7 +527,6 @@ local function resolveKeyCode(rawKey)
 	if #upper == 1 and Enum.KeyCode[upper] then
 		return Enum.KeyCode[upper]
 	end
-
 	for _, enumItem in ipairs(Enum.KeyCode:GetEnumItems()) do
 		if string.upper(enumItem.Name) == upper then
 			return enumItem
@@ -560,9 +537,8 @@ end
 
 local function triggerMobileSkillButton(upperKey)
 	if not PlayerGui then
-		return false
+		return
 	end
-	local triggered = false
 	pcall(function()
 		for _, desc in ipairs(PlayerGui:GetDescendants()) do
 			if desc:IsA("GuiButton") and desc.Visible then
@@ -580,13 +556,11 @@ local function triggerMobileSkillButton(upperKey)
 					if firesignal then
 						pcall(firesignal, desc.MouseButton1Click)
 						pcall(firesignal, desc.Activated)
-						triggered = true
 					end
 				end
 			end
 		end
 	end)
-	return triggered
 end
 
 local function sendSpamKeyPress(rawKey, keyCode)
@@ -659,300 +633,22 @@ local function restartSpamLoops()
 				if currentEntry.enabled and not (CONFIG.PauseSpamOnBlackScreen and CONFIG.BlackScreenEnabled) then
 					local kc = resolveKeyCode(currentEntry.key)
 					sendSpamKeyPress(currentEntry.key, kc)
-					local waitSec = math.max((tonumber(currentEntry.delayMs) or 2000) / 1000, 0.01)
+					local waitSec = math.max((tonumber(currentEntry.delayMs) or 2000) / 1000, 0.02)
 					task.wait(waitSec)
 				else
-					task.wait(0.1)
+					task.wait(0.15)
 				end
 			end
 		end)
 	end
 end
 
--- 5. Từ khóa tối ưu Map, Nước, Skill & Bảo vệ tuyệt đối NPC / Mob / Boss / Player
-local SKILL_KEYWORDS = {
-	"vfx", "fx", "effect", "skill", "slash", "aura", "beam",
-	"shockwave", "ring", "orb", "blast", "hit", "projectile", "trail", "magic", "impact", "wave", "dome", "sphere", "explosion"
-}
-
-local MAP_CLUTTER_KEYWORDS = {
-	"foliage", "grass", "bush", "leaf", "leaves", "tree", "flower",
-	"debris", "prop", "decor", "decoration", "rock", "pebble", "cloud", "weed", "fern"
-}
-
-local WATER_KEYWORDS = {
-	"water", "ocean", "sea", "lake", "river", "pond", "wave", "splash"
-}
-
-local PROTECTED_ENTITY_FOLDER_KEYWORDS = {
-	"npc", "npcs", "mob", "mobs", "enemy", "enemies", "boss", "bosses",
-	"monster", "monsters", "creep", "creeps", "bandit", "pirate", "marine",
-	"quest", "questgiver", "shopkeeper", "merchant", "trainer", "teacher",
-	"vendor", "dealer", "villager", "citizen", "dummy", "target", "raid",
-	"seabeast", "leviathan", "titan", "guard", "spawner", "characters", "entities"
-}
-
-local CHARACTER_BODY_PARTS = {
-	["Head"] = true,
-	["Torso"] = true,
-	["Left Arm"] = true,
-	["Right Arm"] = true,
-	["Left Leg"] = true,
-	["Right Leg"] = true,
-	["HumanoidRootPart"] = true,
-	["UpperTorso"] = true,
-	["LowerTorso"] = true,
-	["LeftUpperArm"] = true,
-	["LeftLowerArm"] = true,
-	["LeftHand"] = true,
-	["RightUpperArm"] = true,
-	["RightLowerArm"] = true,
-	["RightHand"] = true,
-	["LeftUpperLeg"] = true,
-	["LeftLowerLeg"] = true,
-	["LeftFoot"] = true,
-	["RightUpperLeg"] = true,
-	["RightLowerLeg"] = true,
-	["RightFoot"] = true,
-	["Handle"] = true,
-}
-
-local function matchesKeywords(nameStr, list)
-	local nameLower = string.lower(nameStr or "")
-	for _, kw in ipairs(list) do
-		if string.find(nameLower, kw, 1, true) then
-			return true
-		end
-	end
-	return false
-end
-
-local function looksLikeSkillEffect(obj)
-	if matchesKeywords(obj.Name, SKILL_KEYWORDS) then
-		return true
-	end
-	if obj.Parent and obj.Parent ~= Workspace and matchesKeywords(obj.Parent.Name, SKILL_KEYWORDS) then
-		return true
-	end
-	return false
-end
-
-local function isCoreCharacterPart(obj)
-	local char = LocalPlayer.Character
-	if not char or not obj:IsDescendantOf(char) then
-		return false
-	end
-	if obj:FindFirstAncestorOfClass("Accessory") then
-		return true
-	end
-	if obj:IsA("BasePart") and CHARACTER_BODY_PARTS[obj.Name] then
-		return true
-	end
-	return false
-end
-
-local function isProtectedEntity(obj)
-	if not obj then
-		return false
-	end
-
-	if LocalPlayer.Character and (obj == LocalPlayer.Character or obj:IsDescendantOf(LocalPlayer.Character)) then
-		return true
-	end
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr.Character and (obj == plr.Character or obj:IsDescendantOf(plr.Character)) then
-			return true
-		end
-	end
-
-	local current = obj
-	while current and current ~= Workspace do
-		if current:IsA("Model") then
-			if current:FindFirstChildOfClass("Humanoid")
-				or current:FindFirstChildWhichIsA("Humanoid", true)
-				or current:FindFirstChildOfClass("AnimationController")
-				or current:FindFirstChildOfClass("Animator")
-				or current:FindFirstChild("HumanoidRootPart")
-				or current:FindFirstChild("Head")
-				or current:FindFirstChildWhichIsA("ProximityPrompt", true)
-				or current:FindFirstChildWhichIsA("ClickDetector", true)
-				or current:FindFirstChildWhichIsA("Dialog", true)
-			then
-				return true
-			end
-			if current:GetAttribute("Health") ~= nil
-				or current:GetAttribute("MaxHealth") ~= nil
-				or current:GetAttribute("HP") ~= nil
-				or current:GetAttribute("Level") ~= nil
-				or current:GetAttribute("Boss") ~= nil
-				or current:GetAttribute("NPC") ~= nil
-				or current:GetAttribute("Enemy") ~= nil
-			then
-				return true
-			end
-		end
-
-		if current ~= Workspace and matchesKeywords(current.Name, PROTECTED_ENTITY_FOLDER_KEYWORDS) then
-			return true
-		end
-
-		current = current.Parent
-	end
-
-	return false
-end
-
-local function isWaterObject(obj)
-	if not obj:IsA("BasePart") then
-		return false
-	end
-	if matchesKeywords(obj.Name, WATER_KEYWORDS) then
-		return true
-	end
-	if obj.Parent and matchesKeywords(obj.Parent.Name, WATER_KEYWORDS) then
-		return true
-	end
-	return false
-end
-
-local function isMapClutter(obj)
-	if not obj:IsA("BasePart") then
-		return false
-	end
-	if isWaterObject(obj) then
-		return true
-	end
-	if obj.Anchored and obj.Size.Magnitude > 18 then
-		return false
-	end
-	if matchesKeywords(obj.Name, MAP_CLUTTER_KEYWORDS) then
-		return true
-	end
-	if obj.Parent and matchesKeywords(obj.Parent.Name, MAP_CLUTTER_KEYWORDS) then
-		return true
-	end
-	return false
-end
-
--- 6. Tự chạy lại + truyền nguyên bản Config khi đổi server
-local function getScriptSourceCode()
-	local src = nil
-	pcall(function()
-		if script and script.Source and #script.Source > 0 then
-			src = script.Source
-		end
-	end)
-	if src then
-		pcall(function()
-			if getgenv then
-				getgenv()._LG_SCRIPT_SOURCE = src
-			end
-		end)
-		return src
-	end
-
-	pcall(function()
-		if getgenv and type(getgenv()._LG_SCRIPT_SOURCE) == "string" and #getgenv()._LG_SCRIPT_SOURCE > 0 then
-			src = getgenv()._LG_SCRIPT_SOURCE
-		end
-	end)
-	if src then
-		return src
-	end
-
-	if readfile and isfile then
-		local candidateFiles = {
-			"LiquidGlassFPS.lua",
-			"Blackscreen.lua",
-			"autoexec/LiquidGlassFPS.lua",
-			"autoexec/Blackscreen.lua",
-			"Autoexec/Blackscreen.lua",
-		}
-		for _, path in ipairs(candidateFiles) do
-			local ok, content = pcall(function()
-				if isfile(path) then
-					return readfile(path)
-				end
-				return nil
-			end)
-			if ok and type(content) == "string" and #content > 0 then
-				return content
-			end
-		end
-	end
-
-	return nil
-end
-
-getScriptSourceCode()
-
-local teleportQueuedThisTransition = false
-
-local function queueNextServerExec()
-	saveConfig()
-	if not CONFIG.AutoExecOnTeleport then
-		return
-	end
-	if teleportQueuedThisTransition then
-		return
-	end
-
-	local queueFn = queue_on_teleport
-		or (syn and syn.queue_on_teleport)
-		or (fluxus and fluxus.queue_on_teleport)
-
-	if not queueFn then
-		return
-	end
-
-	local sourceCode = getScriptSourceCode()
-	if not sourceCode then
-		return
-	end
-
-	teleportQueuedThisTransition = true
-	local encodedConfig = encodeCurrentConfig() or "{}"
-	local headerInject = string.format(
-		"pcall(function() if getgenv then getgenv()._LG_SAVED_CONFIG_JSON = %q; getgenv()._LG_SCRIPT_SOURCE = %q end end)\n",
-		encodedConfig,
-		sourceCode
-	)
-
-	pcall(function()
-		queueFn(headerInject .. sourceCode)
-	end)
-end
-
-LocalPlayer.OnTeleport:Connect(function(state)
-	if not isCurrentSession() then
-		return
-	end
-	if state == Enum.TeleportState.Started or state == Enum.TeleportState.InProgress then
-		queueNextServerExec()
-	elseif state == Enum.TeleportState.Failed then
-		teleportQueuedThisTransition = false
-		saveConfig()
-	end
-end)
-
-Players.PlayerRemoving:Connect(function(plr)
-	if plr == LocalPlayer and isCurrentSession() then
-		saveConfig()
-	end
-end)
-
-pcall(function()
-	game:BindToClose(function()
-		saveConfig()
-	end)
-end)
-
--- 7. Boost FPS v1 (For Play Game) & v2 (For Afk Farm) + Khôi phục nguyên trạng 100% + Bảo vệ NPC/Mob/Boss
-local originalPartState = setmetatable({}, { __mode = "k" })
+-- 5. Boost FPS v7: Tức thì (0ms delay khi bấm nút), chỉ chỉnh Lighting, Terrain & Effect có chọn lọc, KHÔNG duyệt cả map gây khựng
 local originalEffectState = setmetatable({}, { __mode = "k" })
 local originalLightingProps = nil
 local originalLightingChildren = setmetatable({}, { __mode = "k" })
 local originalTerrainProps = nil
+local boostGen = 0
 
 local function getActiveBoostMode()
 	if CONFIG.BoostFpsV2Enabled then
@@ -983,7 +679,7 @@ local function captureOriginalLighting()
 
 	for _, child in ipairs(Lighting:GetChildren()) do
 		if child.Name ~= "FPS_Boost_Neutral_CC" and originalLightingChildren[child] == nil then
-			if child:IsA("PostEffect") or child:IsA("Atmosphere") or child:IsA("Sky") then
+			if child:IsA("PostEffect") or child:IsA("Atmosphere") then
 				local snap = {}
 				pcall(function()
 					if child:IsA("PostEffect") then
@@ -1008,70 +704,34 @@ local function captureOriginalLighting()
 	end
 end
 
-local function sanitizeRedScreenArtifacts()
-	pcall(function()
-		Lighting.ColorShift_Top = Color3.new(0, 0, 0)
-		Lighting.ColorShift_Bottom = Color3.new(0, 0, 0)
-
-		for _, child in ipairs(Lighting:GetChildren()) do
-			if child.Name ~= "FPS_Boost_Neutral_CC" then
-				if child:IsA("ColorCorrectionEffect") then
-					local t = child.TintColor
-					local isHeavyRed = (t.R > 0.65 and t.G < 0.45 and t.B < 0.45)
-					local lowerName = string.lower(child.Name)
-					local isDangerName = string.find(lowerName, "red", 1, true)
-						or string.find(lowerName, "blood", 1, true)
-						or string.find(lowerName, "damage", 1, true)
-						or string.find(lowerName, "hurt", 1, true)
-						or string.find(lowerName, "lowhp", 1, true)
-						or string.find(lowerName, "danger", 1, true)
-					if isHeavyRed or isDangerName then
-						child.Enabled = false
-						child.TintColor = Color3.new(1, 1, 1)
-					end
-				elseif child:IsA("BlurEffect") or child:IsA("DepthOfFieldEffect") then
-					child.Enabled = false
-				end
-			end
-		end
-	end)
-end
-
-local function applyWaterOptimization()
-	pcall(function()
-		local terrain = Workspace:FindFirstChildOfClass("Terrain")
-		if not terrain then
-			return
-		end
-		if originalTerrainProps == nil then
-			originalTerrainProps = {
-				WaterWaveSize = terrain.WaterWaveSize,
-				WaterWaveSpeed = terrain.WaterWaveSpeed,
-				WaterReflectance = terrain.WaterReflectance,
-				WaterTransparency = terrain.WaterTransparency,
-			}
-		end
-
-		local mode = getActiveBoostMode()
-		if mode > 0 then
-			terrain.WaterWaveSize = 0
-			terrain.WaterWaveSpeed = 0
-			terrain.WaterReflectance = 0
-			terrain.WaterTransparency = 1
-		elseif originalTerrainProps then
-			terrain.WaterWaveSize = originalTerrainProps.WaterWaveSize
-			terrain.WaterWaveSpeed = originalTerrainProps.WaterWaveSpeed
-			terrain.WaterReflectance = originalTerrainProps.WaterReflectance
-			terrain.WaterTransparency = originalTerrainProps.WaterTransparency
-		end
-	end)
-end
-
-local function applyLightingState()
+local function applyLightingAndWaterInstant()
 	captureOriginalLighting()
 	local mode = getActiveBoostMode()
 
 	pcall(function()
+		local terrain = Workspace:FindFirstChildOfClass("Terrain")
+		if terrain then
+			if originalTerrainProps == nil then
+				originalTerrainProps = {
+					WaterWaveSize = terrain.WaterWaveSize,
+					WaterWaveSpeed = terrain.WaterWaveSpeed,
+					WaterReflectance = terrain.WaterReflectance,
+					WaterTransparency = terrain.WaterTransparency,
+				}
+			end
+			if mode > 0 then
+				terrain.WaterWaveSize = 0
+				terrain.WaterWaveSpeed = 0
+				terrain.WaterReflectance = 0
+				terrain.WaterTransparency = 1
+			elseif originalTerrainProps then
+				terrain.WaterWaveSize = originalTerrainProps.WaterWaveSize
+				terrain.WaterWaveSpeed = originalTerrainProps.WaterWaveSpeed
+				terrain.WaterReflectance = originalTerrainProps.WaterReflectance
+				terrain.WaterTransparency = originalTerrainProps.WaterTransparency
+			end
+		end
+
 		if mode > 0 then
 			Lighting.GlobalShadows = false
 			Lighting.EnvironmentDiffuseScale = 0
@@ -1093,7 +753,7 @@ local function applyLightingState()
 
 			local cc = Lighting:FindFirstChild("FPS_Boost_Neutral_CC") or Instance.new("ColorCorrectionEffect")
 			cc.Name = "FPS_Boost_Neutral_CC"
-			cc.Saturation = (mode == 2) and -1 or -0.35
+			cc.Saturation = (mode == 2) and -1 or -0.25
 			cc.TintColor = Color3.new(1, 1, 1)
 			cc.Contrast = 0
 			cc.Brightness = 0
@@ -1105,7 +765,6 @@ local function applyLightingState()
 				cc.Enabled = false
 				cc:Destroy()
 			end
-
 			if originalLightingProps then
 				Lighting.GlobalShadows = originalLightingProps.GlobalShadows
 				Lighting.EnvironmentDiffuseScale = originalLightingProps.EnvironmentDiffuseScale
@@ -1118,7 +777,6 @@ local function applyLightingState()
 				Lighting.ColorShift_Top = originalLightingProps.ColorShift_Top
 				Lighting.ColorShift_Bottom = originalLightingProps.ColorShift_Bottom
 			end
-
 			for _, child in ipairs(Lighting:GetChildren()) do
 				local snap = originalLightingChildren[child]
 				if snap then
@@ -1126,368 +784,221 @@ local function applyLightingState()
 						child.Enabled = snap.Enabled
 					end
 					if child:IsA("ColorCorrectionEffect") then
-						if snap.TintColor then
-							child.TintColor = snap.TintColor
-						end
-						if snap.Saturation ~= nil then
-							child.Saturation = snap.Saturation
-						end
-						if snap.Contrast ~= nil then
-							child.Contrast = snap.Contrast
-						end
-						if snap.Brightness ~= nil then
-							child.Brightness = snap.Brightness
-						end
+						if snap.TintColor then child.TintColor = snap.TintColor end
+						if snap.Saturation ~= nil then child.Saturation = snap.Saturation end
+						if snap.Contrast ~= nil then child.Contrast = snap.Contrast end
+						if snap.Brightness ~= nil then child.Brightness = snap.Brightness end
 					elseif child:IsA("Atmosphere") then
-						if snap.Density ~= nil then
-							child.Density = snap.Density
-						end
-						if snap.Haze ~= nil then
-							child.Haze = snap.Haze
-						end
-						if snap.Glare ~= nil then
-							child.Glare = snap.Glare
-						end
-						if snap.Color then
-							child.Color = snap.Color
-						end
-						if snap.Decay then
-							child.Decay = snap.Decay
-						end
+						if snap.Density ~= nil then child.Density = snap.Density end
+						if snap.Haze ~= nil then child.Haze = snap.Haze end
+						if snap.Glare ~= nil then child.Glare = snap.Glare end
+						if snap.Color then child.Color = snap.Color end
+						if snap.Decay then child.Decay = snap.Decay end
 					end
 				end
 			end
-
-			sanitizeRedScreenArtifacts()
-			task.delay(0.1, sanitizeRedScreenArtifacts)
-			task.delay(0.35, sanitizeRedScreenArtifacts)
 		end
 	end)
 end
 
-LocalPlayer.CharacterAdded:Connect(function()
-	refreshCombatRemotes(true)
-end)
-
-local function recordPartState(obj)
-	if originalPartState[obj] ~= nil then
-		return
-	end
-	local snap = {
-		Transparency = obj.Transparency,
-		CanCollide = obj.CanCollide,
-		CastShadow = obj.CastShadow,
-		Reflectance = obj.Reflectance,
-		Material = obj.Material,
-		Color = obj.Color,
-	}
-	if obj:IsA("MeshPart") then
-		snap.TextureID = obj.TextureID
-	end
-	originalPartState[obj] = snap
-end
-
-local function restorePartState(obj)
-	local snap = originalPartState[obj]
-	if not snap then
-		return
-	end
-	obj.Transparency = snap.Transparency
-	obj.LocalTransparencyModifier = 0
-	obj.CanCollide = snap.CanCollide
-	obj.CastShadow = snap.CastShadow
-	obj.Reflectance = snap.Reflectance
-	obj.Material = snap.Material
-	obj.Color = snap.Color
-	if obj:IsA("MeshPart") and snap.TextureID ~= nil then
-		obj.TextureID = snap.TextureID
-	end
-end
-
-local function recordEffectState(obj)
-	if originalEffectState[obj] ~= nil then
-		return
-	end
-	local snap = {}
-	if obj:IsA("ParticleEmitter") then
-		snap.Enabled = obj.Enabled
-		snap.Rate = obj.Rate
-		snap.Transparency = obj.Transparency
-		snap.LightEmission = obj.LightEmission
-		snap.LightInfluence = obj.LightInfluence
-	elseif obj:IsA("Trail") or obj:IsA("Beam") then
-		snap.Enabled = obj.Enabled
-		snap.Transparency = obj.Transparency
-		snap.LightEmission = obj.LightEmission
-		snap.LightInfluence = obj.LightInfluence
-	elseif obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") or obj:IsA("Highlight") then
-		snap.Enabled = obj.Enabled
-		if obj:IsA("Highlight") then
-			snap.FillTransparency = obj.FillTransparency
-			snap.OutlineTransparency = obj.OutlineTransparency
+local function isInsideCharacterModel(obj)
+	local current = obj and obj.Parent
+	while current and current ~= Workspace do
+		if current:IsA("Model") and current:FindFirstChildOfClass("Humanoid") then
+			return true
 		end
-	elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
-		snap.Enabled = obj.Enabled
-		snap.Brightness = obj.Brightness
-	elseif obj:IsA("Decal") or obj:IsA("Texture") then
-		snap.Transparency = obj.Transparency
-	elseif obj:IsA("SpecialMesh") then
-		snap.TextureId = obj.TextureId
-		snap.VertexColor = obj.VertexColor
-	elseif obj:IsA("SurfaceAppearance") then
-		snap.ColorMap = obj.ColorMap
-		snap.MetalnessMap = obj.MetalnessMap
-		snap.NormalMap = obj.NormalMap
-		snap.RoughnessMap = obj.RoughnessMap
+		current = current.Parent
 	end
-	originalEffectState[obj] = snap
+	return false
 end
 
-local function restoreEffectState(obj)
-	local snap = originalEffectState[obj]
-	if not snap then
+local function applyEffectToObj(obj, mode)
+	if isInsideCharacterModel(obj) then
 		return
 	end
-	if obj:IsA("ParticleEmitter") then
-		obj.Enabled = snap.Enabled
-		obj.Rate = snap.Rate
-		obj.Transparency = snap.Transparency
-		obj.LightEmission = snap.LightEmission
-		obj.LightInfluence = snap.LightInfluence
-	elseif obj:IsA("Trail") or obj:IsA("Beam") then
-		obj.Enabled = snap.Enabled
-		obj.Transparency = snap.Transparency
-		obj.LightEmission = snap.LightEmission
-		obj.LightInfluence = snap.LightInfluence
-	elseif obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
-		obj.Enabled = snap.Enabled
-	elseif obj:IsA("Highlight") then
-		obj.Enabled = snap.Enabled
-		obj.FillTransparency = snap.FillTransparency
-		obj.OutlineTransparency = snap.OutlineTransparency
-	elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
-		obj.Enabled = snap.Enabled
-		obj.Brightness = snap.Brightness
-	elseif obj:IsA("Decal") or obj:IsA("Texture") then
-		obj.Transparency = snap.Transparency
-	elseif obj:IsA("SpecialMesh") then
-		obj.TextureId = snap.TextureId
-		obj.VertexColor = snap.VertexColor
-	elseif obj:IsA("SurfaceAppearance") then
-		obj.ColorMap = snap.ColorMap
-		obj.MetalnessMap = snap.MetalnessMap
-		obj.NormalMap = snap.NormalMap
-		obj.RoughnessMap = snap.RoughnessMap
+	if originalEffectState[obj] == nil then
+		local snap = {}
+		if obj:IsA("ParticleEmitter") then
+			snap.Enabled = obj.Enabled
+			snap.Rate = obj.Rate
+		elseif obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+			snap.Enabled = obj.Enabled
+		end
+		originalEffectState[obj] = snap
 	end
-end
 
-local function applyEffectSuppression(obj, mode)
-	recordEffectState(obj)
 	if obj:IsA("ParticleEmitter") then
 		if mode == 2 then
 			obj.Enabled = false
 			obj.Rate = 0
-			obj.Transparency = NumberSequence.new(1)
-			obj.LightEmission = 0
-			obj.LightInfluence = 0
-		else
+		elseif mode == 1 then
 			local origRate = originalEffectState[obj].Rate or 10
-			obj.Enabled = origRate > 0
-			obj.Rate = math.max(origRate * 0.05, 0)
-			obj.Transparency = NumberSequence.new(0.95)
-			obj.LightEmission = 0
-			obj.LightInfluence = 0
+			obj.Rate = math.max(origRate * 0.15, 0)
 		end
 	elseif obj:IsA("Trail") or obj:IsA("Beam") then
 		if mode == 2 then
 			obj.Enabled = false
-			obj.Transparency = NumberSequence.new(1)
-		else
-			obj.Enabled = true
-			obj.Transparency = NumberSequence.new(0.95)
 		end
-		obj.LightEmission = 0
-		obj.LightInfluence = 0
-	elseif obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
-		obj.Enabled = false
-	elseif obj:IsA("Explosion") then
-		obj.Visible = false
-		obj.BlastRadius = 0
-	elseif obj:IsA("Highlight") then
-		if mode == 2 then
+	elseif obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+		if mode > 0 then
 			obj.Enabled = false
-			obj.FillTransparency = 1
-			obj.OutlineTransparency = 1
-		else
-			obj.Enabled = true
-			obj.FillTransparency = 0.95
-			obj.OutlineTransparency = 0.95
 		end
-	elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
-		obj.Enabled = false
-		obj.Brightness = 0
+	elseif obj:IsA("Explosion") then
+		if mode > 0 then
+			obj.Visible = false
+		end
 	end
 end
 
-local function processObject(obj)
-	local mode = getActiveBoostMode()
-
-	pcall(function()
-		if obj:IsA("BlurEffect") or obj:IsA("DepthOfFieldEffect") then
-			obj.Enabled = false
-			return
-		end
-
-		if obj:IsA("ColorCorrectionEffect") and obj.Parent ~= Lighting and obj.Name ~= "FPS_Boost_Neutral_CC" then
-			local t = obj.TintColor
-			if t.R > 0.65 and t.G < 0.45 and t.B < 0.45 then
-				obj.Enabled = false
-				obj.TintColor = Color3.new(1, 1, 1)
-			end
-		end
-
-		if mode == 0 then
-			if obj:IsA("BasePart") then
-				restorePartState(obj)
-			else
-				restoreEffectState(obj)
-			end
-			return
-		end
-
-		if isProtectedEntity(obj) then
-			if obj:IsA("BasePart") then
-				restorePartState(obj)
-			else
-				restoreEffectState(obj)
-			end
-			return
-		end
-
-		local isCoreChar = isCoreCharacterPart(obj)
-
-		if obj:IsA("ParticleEmitter")
-			or obj:IsA("Trail")
-			or obj:IsA("Beam")
-			or obj:IsA("Fire")
-			or obj:IsA("Smoke")
-			or obj:IsA("Sparkles")
-			or obj:IsA("Explosion")
-			or obj:IsA("Highlight")
-			or obj:IsA("PointLight")
-			or obj:IsA("SpotLight")
-			or obj:IsA("SurfaceLight")
-		then
-			applyEffectSuppression(obj, mode)
-			return
-		end
-
-		if obj:IsA("BasePart") and not isCoreChar and (
-			obj.Material == Enum.Material.Neon
-			or obj.Material == Enum.Material.ForceField
-			or looksLikeSkillEffect(obj)
-		) then
-			recordPartState(obj)
-			if mode == 2 then
-				obj.Transparency = 1
-				obj.LocalTransparencyModifier = 1
-			else
-				obj.Transparency = math.max(originalPartState[obj].Transparency, 0.95)
-				obj.LocalTransparencyModifier = 0.95
-			end
-			obj.CastShadow = false
-			if obj:IsA("MeshPart") then
-				obj.TextureID = ""
-			end
-			return
-		end
-
-		if obj:IsA("BasePart") then
-			recordPartState(obj)
-			obj.CastShadow = false
-			obj.Reflectance = 0
-
-			if mode == 2 then
-				obj.Transparency = 1
-				obj.LocalTransparencyModifier = 1
-				if isWaterObject(obj) or isMapClutter(obj) then
-					obj.CanCollide = false
-				else
-					obj.CanCollide = originalPartState[obj].CanCollide
-				end
-				if obj:IsA("MeshPart") then
-					obj.TextureID = ""
-				end
-			elseif mode == 1 then
-				if isWaterObject(obj) or isMapClutter(obj) then
-					obj.Transparency = 1
-					obj.LocalTransparencyModifier = 1
-					obj.CanCollide = false
-				else
-					obj.Transparency = originalPartState[obj].Transparency
-					obj.LocalTransparencyModifier = 0
-					obj.CanCollide = originalPartState[obj].CanCollide
-					obj.Material = Enum.Material.SmoothPlastic
-				end
-				if obj:IsA("MeshPart") then
-					obj.TextureID = ""
+local function restoreEffectsInstant()
+	for obj, snap in pairs(originalEffectState) do
+		pcall(function()
+			if obj and obj.Parent then
+				if obj:IsA("ParticleEmitter") then
+					if snap.Enabled ~= nil then obj.Enabled = snap.Enabled end
+					if snap.Rate ~= nil then obj.Rate = snap.Rate end
+				elseif snap.Enabled ~= nil and (obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight")) then
+					obj.Enabled = snap.Enabled
 				end
 			end
-		elseif obj:IsA("SurfaceAppearance") then
-			recordEffectState(obj)
-			obj.ColorMap = ""
-			obj.MetalnessMap = ""
-			obj.NormalMap = ""
-			obj.RoughnessMap = ""
-		elseif obj:IsA("SpecialMesh") then
-			recordEffectState(obj)
-			obj.TextureId = ""
-		elseif obj:IsA("Decal") or obj:IsA("Texture") then
-			recordEffectState(obj)
-			obj.Transparency = 1
-		end
-	end)
+		end)
+	end
+	table.clear(originalEffectState)
 end
 
-local scanGeneration = 0
+-- Chuyển chế độ tức thì (0ms khựng), chỉ quét nhẹ từng chunk siêu nhỏ (800 object/nhịp) ở nền khi bật
+local function setBoostModeInstant()
+	boostGen = boostGen + 1
+	local myGen = boostGen
+	applyLightingAndWaterInstant()
+	local mode = getActiveBoostMode()
+	if mode == 0 then
+		restoreEffectsInstant()
+		return
+	end
 
-local function scanWorkspaceBatch()
-	scanGeneration = scanGeneration + 1
-	local myGen = scanGeneration
 	task.spawn(function()
-		local descendants = Workspace:GetDescendants()
-		for i, desc in ipairs(descendants) do
-			if not isCurrentSession() or scanGeneration ~= myGen then
+		local all = Workspace:GetDescendants()
+		local chunk = 800
+		for i = 1, #all do
+			if not isCurrentSession() or boostGen ~= myGen or getActiveBoostMode() ~= mode then
 				return
 			end
-			processObject(desc)
-			if i % CONFIG.BatchSize == 0 then
+			local obj = all[i]
+			if obj:IsA("ParticleEmitter")
+				or obj:IsA("Trail")
+				or obj:IsA("Beam")
+				or obj:IsA("Fire")
+				or obj:IsA("Smoke")
+				or obj:IsA("Sparkles")
+				or obj:IsA("Explosion")
+				or obj:IsA("PointLight")
+				or obj:IsA("SpotLight")
+				or obj:IsA("SurfaceLight")
+			then
+				pcall(applyEffectToObj, obj, mode)
+			end
+			if i % chunk == 0 then
 				task.wait()
 			end
 		end
-		if getActiveBoostMode() == 0 then
-			sanitizeRedScreenArtifacts()
-		end
 	end)
 end
 
-task.spawn(function()
-	while isCurrentSession() do
-		task.wait(10)
-		if not isCurrentSession() then
-			return
-		end
-		if getActiveBoostMode() > 0 then
-			applyWaterOptimization()
-			applyLightingState()
-			scanWorkspaceBatch()
-		else
-			sanitizeRedScreenArtifacts()
-		end
+Workspace.DescendantAdded:Connect(function(desc)
+	if not isCurrentSession() then
+		return
+	end
+	local mode = getActiveBoostMode()
+	if mode == 0 then
+		return
+	end
+	if desc:IsA("ParticleEmitter")
+		or desc:IsA("Trail")
+		or desc:IsA("Beam")
+		or desc:IsA("Fire")
+		or desc:IsA("Smoke")
+		or desc:IsA("Sparkles")
+		or desc:IsA("Explosion")
+		or desc:IsA("PointLight")
+		or desc:IsA("SpotLight")
+		or desc:IsA("SurfaceLight")
+	then
+		task.defer(applyEffectToObj, desc, mode)
 	end
 end)
 
--- 8. Giao diện Liquid Glass (Hỗ trợ kéo chạm mượt trên Mobile & PC, tự căn vừa màn hình)
+-- 6. Tự chạy lại khi đổi server
+local function getScriptSourceCode()
+	local src = nil
+	pcall(function()
+		if script and script.Source and #script.Source > 0 then
+			src = script.Source
+		end
+	end)
+	if src then
+		pcall(function()
+			if getgenv then
+				getgenv()._LG_SCRIPT_SOURCE = src
+			end
+		end)
+		return src
+	end
+	pcall(function()
+		if getgenv and type(getgenv()._LG_SCRIPT_SOURCE) == "string" and #getgenv()._LG_SCRIPT_SOURCE > 0 then
+			src = getgenv()._LG_SCRIPT_SOURCE
+		end
+	end)
+	if src then
+		return src
+	end
+	if readfile and isfile then
+		local paths = { "LiquidGlassFPS.lua", "Blackscreen.lua", "autoexec/LiquidGlassFPS.lua", "autoexec/Blackscreen.lua" }
+		for _, path in ipairs(paths) do
+			local ok, content = pcall(function()
+				if isfile(path) then return readfile(path) end
+				return nil
+			end)
+			if ok and type(content) == "string" and #content > 0 then
+				return content
+			end
+		end
+	end
+	return nil
+end
+
+getScriptSourceCode()
+
+local teleportQueued = false
+LocalPlayer.OnTeleport:Connect(function(state)
+	if not isCurrentSession() then
+		return
+	end
+	if state == Enum.TeleportState.Started or state == Enum.TeleportState.InProgress then
+		saveConfig()
+		if CONFIG.AutoExecOnTeleport and not teleportQueued then
+			local queueFn = queue_on_teleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
+			local sourceCode = getScriptSourceCode()
+			if queueFn and sourceCode then
+				teleportQueued = true
+				local encodedConfig = encodeCurrentConfig() or "{}"
+				local headerInject = string.format(
+					"pcall(function() if getgenv then getgenv()._LG_SAVED_CONFIG_JSON = %q; getgenv()._LG_SCRIPT_SOURCE = %q end end)\n",
+					encodedConfig,
+					sourceCode
+				)
+				pcall(function()
+					queueFn(headerInject .. sourceCode)
+				end)
+			end
+		end
+	elseif state == Enum.TeleportState.Failed then
+		teleportQueued = false
+		saveConfig()
+	end
+end)
+
+-- 7. Giao diện Liquid Glass gọn nhẹ, phản hồi tức thì
 local gui = Instance.new("ScreenGui")
 gui.Name = GUI_NAME
 gui.ResetOnSpawn = false
@@ -1522,13 +1033,13 @@ blackHint.Text = IS_MOBILE
 blackHint.ZIndex = 6
 blackHint.Parent = blackOverlay
 
-local MENU_WIDTH = IS_MOBILE and 268 or 316
-local MINI_SIZE = IS_MOBILE and UDim2.fromOffset(146, 34) or UDim2.fromOffset(172, 36)
-local ROW_HEIGHT = IS_MOBILE and 32 or 36
-local ROW_GAP = IS_MOBILE and 36 or 42
-local START_ROW_Y = IS_MOBILE and 52 or 60
+local MENU_WIDTH = IS_MOBILE and 260 or 314
+local MINI_SIZE = IS_MOBILE and UDim2.fromOffset(142, 34) or UDim2.fromOffset(172, 36)
+local ROW_HEIGHT = IS_MOBILE and 31 or 36
+local ROW_GAP = IS_MOBILE and 35 or 42
+local START_ROW_Y = IS_MOBILE and 50 or 60
 local SPAM_SECTION_Y = START_ROW_Y + (ROW_GAP * 5)
-local currentExpandedHeight = SPAM_SECTION_Y + 90
+local currentExpandedHeight = SPAM_SECTION_Y + 86
 
 local function clampPositionToScreen(x, y, w, h)
 	local cam = Workspace.CurrentCamera
@@ -1538,7 +1049,7 @@ local function clampPositionToScreen(x, y, w, h)
 	return math.clamp(x, 8, maxX), math.clamp(y, 8, maxY)
 end
 
-local initX, initY = clampPositionToScreen(CONFIG.MenuPosX, CONFIG.MenuPosY, MENU_WIDTH, 260)
+local initX, initY = clampPositionToScreen(CONFIG.MenuPosX, CONFIG.MenuPosY, MENU_WIDTH, 250)
 CONFIG.MenuPosX = initX
 CONFIG.MenuPosY = initY
 
@@ -1553,7 +1064,6 @@ mainGlass.Active = true
 mainGlass.ZIndex = 20
 mainGlass.Parent = gui
 
--- Kéo menu mượt bằng cả Touch (Mobile) và Chuột (PC)
 local dragging = false
 local dragInput = nil
 local dragStart = nil
@@ -1582,9 +1092,7 @@ end)
 UserInputService.InputChanged:Connect(function(input)
 	if input == dragInput and dragging and dragStart and startPos then
 		local delta = input.Position - dragStart
-		local rawX = startPos.X.Offset + delta.X
-		local rawY = startPos.Y.Offset + delta.Y
-		local cx, cy = clampPositionToScreen(rawX, rawY, mainGlass.AbsoluteSize.X, mainGlass.AbsoluteSize.Y)
+		local cx, cy = clampPositionToScreen(startPos.X.Offset + delta.X, startPos.Y.Offset + delta.Y, mainGlass.AbsoluteSize.X, mainGlass.AbsoluteSize.Y)
 		mainGlass.Position = UDim2.fromOffset(cx, cy)
 		CONFIG.MenuPosX = math.floor(cx)
 		CONFIG.MenuPosY = math.floor(cy)
@@ -1596,26 +1104,10 @@ glassCorner.CornerRadius = UDim.new(0, 14)
 glassCorner.Parent = mainGlass
 
 local glassStroke = Instance.new("UIStroke")
-glassStroke.Thickness = 2
-glassStroke.Transparency = 0.15
+glassStroke.Color = Color3.fromRGB(45, 175, 255)
+glassStroke.Thickness = 1.6
+glassStroke.Transparency = 0.2
 glassStroke.Parent = mainGlass
-
-local rgbGrad = Instance.new("UIGradient")
-rgbGrad.Color = ColorSequence.new({
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(0, 140, 255)),
-	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(90, 230, 255)),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(30, 90, 255)),
-})
-rgbGrad.Parent = glassStroke
-
-task.spawn(function()
-	local angle = 0
-	while gui.Parent and isCurrentSession() do
-		angle = (angle + 2) % 360
-		rgbGrad.Rotation = angle
-		RunService.RenderStepped:Wait()
-	end
-end)
 
 local bodyContainer = Instance.new("Frame")
 bodyContainer.Name = "BodyContainer"
@@ -1665,7 +1157,7 @@ expandMenuCorner.Parent = expandMenuBtn
 
 local titleLabel = Instance.new("TextLabel")
 titleLabel.Size = UDim2.new(1, -48, 0, 22)
-titleLabel.Position = UDim2.fromOffset(12, 10)
+titleLabel.Position = UDim2.fromOffset(12, 9)
 titleLabel.BackgroundTransparency = 1
 titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 titleLabel.Font = Enum.Font.GothamBold
@@ -1677,7 +1169,7 @@ titleLabel.Parent = bodyContainer
 
 local minimizeMenuBtn = Instance.new("TextButton")
 minimizeMenuBtn.Size = UDim2.fromOffset(26, 24)
-minimizeMenuBtn.Position = UDim2.new(1, -36, 0, 10)
+minimizeMenuBtn.Position = UDim2.new(1, -36, 0, 9)
 minimizeMenuBtn.BackgroundColor3 = Color3.fromRGB(35, 58, 98)
 minimizeMenuBtn.BackgroundTransparency = 0.25
 minimizeMenuBtn.BorderSizePixel = 0
@@ -1693,14 +1185,14 @@ minMenuCorner.CornerRadius = UDim.new(0, 8)
 minMenuCorner.Parent = minimizeMenuBtn
 
 local subLabel = Instance.new("TextLabel")
-subLabel.Size = UDim2.new(1, -24, 0, 16)
-subLabel.Position = UDim2.fromOffset(12, 31)
+subLabel.Size = UDim2.new(1, -24, 0, 15)
+subLabel.Position = UDim2.fromOffset(12, 30)
 subLabel.BackgroundTransparency = 1
 subLabel.TextXAlignment = Enum.TextXAlignment.Left
 subLabel.Font = Enum.Font.Gotham
 subLabel.TextSize = IS_MOBILE and 10 or 11
 subLabel.TextColor3 = Color3.fromRGB(150, 185, 230)
-subLabel.Text = IS_MOBILE and "Mobile Mode • Auto lưu Config" or "Auto lưu Config • RightShift: Black Screen"
+subLabel.Text = IS_MOBILE and "Mobile Lite • Auto lưu Config" or "Auto lưu Config • RightShift: Black Screen"
 subLabel.ZIndex = 21
 subLabel.Parent = bodyContainer
 
@@ -1743,14 +1235,8 @@ local function createGlassToggle(labelText, yPos, initialState, onChanged)
 	rowCorner.CornerRadius = UDim.new(0, 10)
 	rowCorner.Parent = row
 
-	local rowStroke = Instance.new("UIStroke")
-	rowStroke.Color = Color3.fromRGB(90, 180, 255)
-	rowStroke.Transparency = 0.55
-	rowStroke.Thickness = 1
-	rowStroke.Parent = row
-
 	local nameLbl = Instance.new("TextLabel")
-	nameLbl.Size = UDim2.new(1, -68, 1, 0)
+	nameLbl.Size = UDim2.new(1, -66, 1, 0)
 	nameLbl.Position = UDim2.fromOffset(10, 0)
 	nameLbl.BackgroundTransparency = 1
 	nameLbl.TextXAlignment = Enum.TextXAlignment.Left
@@ -1762,8 +1248,8 @@ local function createGlassToggle(labelText, yPos, initialState, onChanged)
 	nameLbl.Parent = row
 
 	local stateBadge = Instance.new("TextLabel")
-	stateBadge.Size = UDim2.fromOffset(46, IS_MOBILE and 20 or 22)
-	stateBadge.Position = UDim2.new(1, -54, 0.5, IS_MOBILE and -10 or -11)
+	stateBadge.Size = UDim2.fromOffset(44, IS_MOBILE and 20 or 22)
+	stateBadge.Position = UDim2.new(1, -52, 0.5, IS_MOBILE and -10 or -11)
 	stateBadge.Font = Enum.Font.GothamBold
 	stateBadge.TextSize = 10.5
 	stateBadge.BorderSizePixel = 0
@@ -1817,12 +1303,6 @@ local function setBlackScreen(state)
 	saveConfig()
 end
 
-local function applyBoostModeChange()
-	applyLightingState()
-	applyWaterOptimization()
-	scanWorkspaceBatch()
-end
-
 local _, updBoostV1 = createGlassToggle("Boost Fps v1 [For Play Game]", START_ROW_Y, CONFIG.BoostFpsV1Enabled, function(state)
 	CONFIG.BoostFpsV1Enabled = state
 	if state and CONFIG.BoostFpsV2Enabled then
@@ -1831,7 +1311,7 @@ local _, updBoostV1 = createGlassToggle("Boost Fps v1 [For Play Game]", START_RO
 			toggleUpdaters.boostV2(false)
 		end
 	end
-	applyBoostModeChange()
+	setBoostModeInstant()
 end)
 toggleUpdaters.boostV1 = updBoostV1
 
@@ -1843,7 +1323,7 @@ local _, updBoostV2 = createGlassToggle("Boost Fps v2 [For Afk Farm]", START_ROW
 			toggleUpdaters.boostV1(false)
 		end
 	end
-	applyBoostModeChange()
+	setBoostModeInstant()
 end)
 toggleUpdaters.boostV2 = updBoostV2
 
@@ -1866,12 +1346,12 @@ end)
 toggleUpdaters.autoClick = updAutoClick
 
 -- ==========================================
--- MỤC SPAM KEY (Có cuộn mượt trên Mobile)
+-- MỤC SPAM KEY
 -- ==========================================
 local spamSection = Instance.new("Frame")
 spamSection.Name = "SpamKeySection"
 spamSection.Position = UDim2.fromOffset(10, SPAM_SECTION_Y)
-spamSection.Size = UDim2.new(1, -20, 0, 34)
+spamSection.Size = UDim2.new(1, -20, 0, 32)
 spamSection.BackgroundColor3 = Color3.fromRGB(22, 37, 65)
 spamSection.BackgroundTransparency = 0.3
 spamSection.BorderSizePixel = 0
@@ -1881,12 +1361,6 @@ spamSection.Parent = bodyContainer
 local spamSecCorner = Instance.new("UICorner")
 spamSecCorner.CornerRadius = UDim.new(0, 11)
 spamSecCorner.Parent = spamSection
-
-local spamSecStroke = Instance.new("UIStroke")
-spamSecStroke.Color = Color3.fromRGB(90, 180, 255)
-spamSecStroke.Transparency = 0.5
-spamSecStroke.Thickness = 1
-spamSecStroke.Parent = spamSection
 
 local spamHeaderTitle = Instance.new("TextLabel")
 spamHeaderTitle.Size = UDim2.new(1, -50, 0, 32)
@@ -1921,7 +1395,7 @@ spamExpCorner.Parent = spamToggleExpandBtn
 local spamInner = Instance.new("Frame")
 spamInner.Name = "SpamInner"
 spamInner.Position = UDim2.fromOffset(6, 33)
-spamInner.Size = UDim2.new(1, -12, 0, 90)
+spamInner.Size = UDim2.new(1, -12, 0, 86)
 spamInner.BackgroundTransparency = 1
 spamInner.Visible = CONFIG.SpamKeyExpanded
 spamInner.ZIndex = 22
@@ -1929,7 +1403,7 @@ spamInner.Parent = spamSection
 
 local addKeyBtn = Instance.new("TextButton")
 addKeyBtn.Name = "AddKeyButton"
-addKeyBtn.Size = UDim2.new(1, 0, 0, 26)
+addKeyBtn.Size = UDim2.new(1, 0, 0, 25)
 addKeyBtn.Position = UDim2.fromOffset(0, 0)
 addKeyBtn.BackgroundColor3 = Color3.fromRGB(0, 145, 235)
 addKeyBtn.BackgroundTransparency = 0.2
@@ -1947,13 +1421,13 @@ addKeyCorner.Parent = addKeyBtn
 
 local keysListContainer = Instance.new("ScrollingFrame")
 keysListContainer.Name = "KeysListContainer"
-keysListContainer.Position = UDim2.fromOffset(0, 30)
-keysListContainer.Size = UDim2.new(1, 0, 0, 34)
+keysListContainer.Position = UDim2.fromOffset(0, 29)
+keysListContainer.Size = UDim2.new(1, 0, 0, 32)
 keysListContainer.BackgroundTransparency = 1
 keysListContainer.BorderSizePixel = 0
 keysListContainer.ScrollBarThickness = 3
 keysListContainer.ScrollBarImageColor3 = Color3.fromRGB(90, 190, 255)
-keysListContainer.CanvasSize = UDim2.fromOffset(0, 34)
+keysListContainer.CanvasSize = UDim2.fromOffset(0, 32)
 keysListContainer.ZIndex = 22
 keysListContainer.Parent = spamInner
 
@@ -1969,18 +1443,18 @@ local function updateLayoutHeights()
 	spamToggleExpandBtn.Text = CONFIG.SpamKeyExpanded and "-" or "+"
 	spamInner.Visible = CONFIG.SpamKeyExpanded
 
-	local sectionHeight = 34
+	local sectionHeight = 32
 	if CONFIG.SpamKeyExpanded then
 		local listHeight = visibleRows * 32
 		keysListContainer.Size = UDim2.new(1, 0, 0, listHeight)
 		keysListContainer.CanvasSize = UDim2.fromOffset(0, totalContentHeight)
-		local innerHeight = 30 + listHeight + 4
+		local innerHeight = 29 + listHeight + 4
 		spamInner.Size = UDim2.new(1, -12, 0, innerHeight)
-		sectionHeight = 33 + innerHeight + 5
+		sectionHeight = 33 + innerHeight + 4
 	end
 
 	spamSection.Size = UDim2.new(1, -20, 0, sectionHeight)
-	currentExpandedHeight = SPAM_SECTION_Y + sectionHeight + 10
+	currentExpandedHeight = SPAM_SECTION_Y + sectionHeight + 8
 
 	if not CONFIG.MenuMinimized then
 		mainGlass.Size = UDim2.fromOffset(MENU_WIDTH, currentExpandedHeight)
@@ -1994,8 +1468,8 @@ rebuildSpamKeyRows = function()
 		child:Destroy()
 	end
 
-	local keyBoxW = IS_MOBILE and 58 or 78
-	local delayBoxW = IS_MOBILE and 84 or 96
+	local keyBoxW = IS_MOBILE and 54 or 78
+	local delayBoxW = IS_MOBILE and 78 or 96
 	local delayBoxX = keyBoxW + 8
 
 	for idx, entry in ipairs(CONFIG.SpamKeys) do
@@ -2114,8 +1588,8 @@ rebuildSpamKeyRows = function()
 		delayBox.FocusLost:Connect(function()
 			local numStr = delayBox.Text:match("%d+")
 			local ms = tonumber(numStr) or entry.delayMs or 2000
-			if ms < 10 then
-				ms = 10
+			if ms < 20 then
+				ms = 20
 			end
 			entry.delayMs = math.floor(ms)
 			delayBox.Text = tostring(entry.delayMs) .. "ms"
@@ -2176,37 +1650,11 @@ rebuildSpamKeyRows()
 setMenuMinimized(CONFIG.MenuMinimized, true)
 restartSpamLoops()
 
--- 9. Khởi chạy tối ưu môi trường theo đúng config đã lưu
 captureOriginalLighting()
-applyLightingState()
-applyWaterOptimization()
 setBlackScreen(CONFIG.BlackScreenEnabled)
-refreshCombatRemotes(true)
-scanWorkspaceBatch()
-
-Workspace.DescendantAdded:Connect(function(desc)
-	if not isCurrentSession() then
-		return
-	end
-	if getActiveBoostMode() > 0 then
-		task.defer(processObject, desc)
-	end
-end)
-
-Lighting.DescendantAdded:Connect(function(desc)
-	if not isCurrentSession() then
-		return
-	end
-	if getActiveBoostMode() > 0 then
-		if desc.Name ~= "FPS_Boost_Neutral_CC" and desc:IsA("PostEffect") then
-			pcall(function()
-				desc.Enabled = false
-			end)
-		end
-	else
-		task.defer(sanitizeRedScreenArtifacts)
-	end
-end)
+if getActiveBoostMode() > 0 then
+	setBoostModeInstant()
+end
 
 if not IS_MOBILE then
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
