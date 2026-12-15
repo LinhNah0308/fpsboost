@@ -1,5 +1,5 @@
 -- ==========================================
--- LIQUID GLASS FPS BOOST
+-- AUTOEXEC: LIQUID GLASS FPS + BOOST FPS V1/V2 + RESTORE-SAFE + AUTO CLICK + SPAMMER
 -- ==========================================
 if not game:IsLoaded() then
 	game.Loaded:Wait()
@@ -28,14 +28,13 @@ local CONFIG_BACKUP_FILE = "LiquidGlassFPS_Config.bak.json"
 local GUI_NAME = "LiquidGlassFPSGui"
 local SCRIPT_TAG_ATTR = "IsLiquidGlassFPSMenu"
 local SESSION_TOKEN_ATTR = "LiquidGlassFPSSession"
-local SHAKE_BIND_NAME = "LiquidGlassNoCameraShake"
 local MAX_SPAM_KEYS = 10
 
 local CURRENT_SESSION = tostring(os.clock()) .. "_" .. tostring(math.random(100000, 999999))
 
 local function cleanupOldOwnMenus()
 	pcall(function()
-		RunService:UnbindFromRenderStep(SHAKE_BIND_NAME)
+		RunService:UnbindFromRenderStep("LiquidGlassNoCameraShake")
 	end)
 
 	local containers = { PlayerGui }
@@ -69,7 +68,6 @@ end)
 local CONFIG = {
 	BoostFpsV1Enabled = false,
 	BoostFpsV2Enabled = true,
-	NoScreenShakeEnabled = true,
 	AutoClickEnabled = false,
 	AutoClickDelayMs = 120,
 	BlackScreenEnabled = true,
@@ -83,7 +81,6 @@ local CONFIG = {
 	},
 	PauseSpamOnBlackScreen = false,
 	BlackScreenToggleKey = Enum.KeyCode.RightShift,
-	NeutralGray = Color3.fromRGB(145, 145, 145),
 	BatchSize = 250,
 }
 
@@ -125,7 +122,6 @@ local function buildConfigSnapshot()
 	return {
 		BoostFpsV1Enabled = CONFIG.BoostFpsV1Enabled == true,
 		BoostFpsV2Enabled = CONFIG.BoostFpsV2Enabled == true,
-		NoScreenShakeEnabled = CONFIG.NoScreenShakeEnabled == true,
 		AutoClickEnabled = CONFIG.AutoClickEnabled == true,
 		AutoClickDelayMs = math.max(tonumber(CONFIG.AutoClickDelayMs) or 120, 20),
 		BlackScreenEnabled = CONFIG.BlackScreenEnabled == true,
@@ -150,9 +146,6 @@ local function applyDecodedConfig(decoded)
 	end
 	if CONFIG.BoostFpsV1Enabled and CONFIG.BoostFpsV2Enabled then
 		CONFIG.BoostFpsV1Enabled = false
-	end
-	if type(decoded.NoScreenShakeEnabled) == "boolean" then
-		CONFIG.NoScreenShakeEnabled = decoded.NoScreenShakeEnabled
 	end
 	if type(decoded.AutoClickEnabled) == "boolean" then
 		CONFIG.AutoClickEnabled = decoded.AutoClickEnabled
@@ -591,7 +584,7 @@ local function restartSpamLoops()
 	end
 end
 
--- 5. Từ khóa tối ưu Map, Nước, Skill & Rung màn hình
+-- 5. Từ khóa tối ưu Map, Nước, Skill & Bảo vệ tuyệt đối NPC / Mob / Boss / Player
 local SKILL_KEYWORDS = {
 	"vfx", "fx", "effect", "skill", "slash", "aura", "beam",
 	"shockwave", "ring", "orb", "blast", "hit", "projectile", "trail", "magic", "impact", "wave", "dome", "sphere", "explosion"
@@ -606,8 +599,12 @@ local WATER_KEYWORDS = {
 	"water", "ocean", "sea", "lake", "river", "pond", "wave", "splash"
 }
 
-local SHAKE_KEYWORDS = {
-	"shake", "screenshake", "camerashake", "recoil", "tremor", "quake", "vibrate", "jolt"
+local PROTECTED_ENTITY_FOLDER_KEYWORDS = {
+	"npc", "npcs", "mob", "mobs", "enemy", "enemies", "boss", "bosses",
+	"monster", "monsters", "creep", "creeps", "bandit", "pirate", "marine",
+	"quest", "questgiver", "shopkeeper", "merchant", "trainer", "teacher",
+	"vendor", "dealer", "villager", "citizen", "dummy", "target", "raid",
+	"seabeast", "leviathan", "titan", "guard", "spawner", "characters", "entities"
 }
 
 local CHARACTER_BODY_PARTS = {
@@ -669,11 +666,57 @@ local function isCoreCharacterPart(obj)
 	return false
 end
 
-local function isAnyPlayerOrNpcPart(obj)
-	local model = obj:FindFirstAncestorOfClass("Model")
-	if model and model:FindFirstChildOfClass("Humanoid") then
+-- Cấm xóa / làm tàng hình bất kỳ Player, NPC, Mob, Boss farm nào
+local function isProtectedEntity(obj)
+	if not obj then
+		return false
+	end
+
+	-- 1. Thuộc nhân vật của chính mình hoặc bất kỳ người chơi nào trong server
+	if LocalPlayer.Character and (obj == LocalPlayer.Character or obj:IsDescendantOf(LocalPlayer.Character)) then
 		return true
 	end
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character and (obj == plr.Character or obj:IsDescendantOf(plr.Character)) then
+			return true
+		end
+	end
+
+	-- 2. Thuộc bất kỳ Model nào có Humanoid / AnimationController / Animator hoặc thuộc tính HP/Boss/NPC
+	local current = obj
+	while current and current ~= Workspace do
+		if current:IsA("Model") then
+			if current:FindFirstChildOfClass("Humanoid")
+				or current:FindFirstChildWhichIsA("Humanoid", true)
+				or current:FindFirstChildOfClass("AnimationController")
+				or current:FindFirstChildOfClass("Animator")
+				or current:FindFirstChild("HumanoidRootPart")
+				or current:FindFirstChild("Head")
+				or current:FindFirstChildWhichIsA("ProximityPrompt", true)
+				or current:FindFirstChildWhichIsA("ClickDetector", true)
+				or current:FindFirstChildWhichIsA("Dialog", true)
+			then
+				return true
+			end
+			if current:GetAttribute("Health") ~= nil
+				or current:GetAttribute("MaxHealth") ~= nil
+				or current:GetAttribute("HP") ~= nil
+				or current:GetAttribute("Level") ~= nil
+				or current:GetAttribute("Boss") ~= nil
+				or current:GetAttribute("NPC") ~= nil
+				or current:GetAttribute("Enemy") ~= nil
+			then
+				return true
+			end
+		end
+
+		if current ~= Workspace and matchesKeywords(current.Name, PROTECTED_ENTITY_FOLDER_KEYWORDS) then
+			return true
+		end
+
+		current = current.Parent
+	end
+
 	return false
 end
 
@@ -822,7 +865,7 @@ pcall(function()
 	end)
 end)
 
--- 7. Boost FPS v1 (For Play Game) & v2 (For Afk Farm) + Khôi phục nguyên trạng 100% không ám đỏ
+-- 7. Boost FPS v1 (For Play Game) & v2 (For Afk Farm) + Khôi phục nguyên trạng 100% không ám đỏ + Cấm đụng NPC/Mob/Boss
 local originalPartState = setmetatable({}, { __mode = "k" })
 local originalEffectState = setmetatable({}, { __mode = "k" })
 local originalLightingProps = nil
@@ -1033,7 +1076,6 @@ local function applyLightingState()
 				end
 			end
 
-			-- Chặn lỗi màn hình đỏ rực khi tắt Boost FPS (Blox Fruits, v.v.)
 			sanitizeRedScreenArtifacts()
 			task.delay(0.1, sanitizeRedScreenArtifacts)
 			task.delay(0.35, sanitizeRedScreenArtifacts)
@@ -1041,55 +1083,8 @@ local function applyLightingState()
 	end)
 end
 
-local function neutralizeShakeObject(obj)
-	if not CONFIG.NoScreenShakeEnabled then
-		return
-	end
-	if obj:IsA("BaseScript") or obj:IsA("ModuleScript") then
-		if matchesKeywords(obj.Name, SHAKE_KEYWORDS) and (obj:IsA("LocalScript") or obj:IsA("Script")) then
-			pcall(function()
-				obj.Disabled = true
-			end)
-		end
-	elseif obj.ClassName == "ShakeInstance" then
-		pcall(function()
-			if obj.Stop then
-				obj:Stop()
-			end
-			if obj.Destroy then
-				obj:Destroy()
-			end
-		end)
-	end
-end
-
-local cachedHumanoid = nil
-
-local function refreshCachedHumanoid()
-	local char = LocalPlayer.Character
-	cachedHumanoid = char and char:FindFirstChildOfClass("Humanoid") or nil
-end
-
-refreshCachedHumanoid()
-LocalPlayer.CharacterAdded:Connect(function(char)
-	cachedHumanoid = char:WaitForChild("Humanoid", 5)
+LocalPlayer.CharacterAdded:Connect(function()
 	refreshCombatRemotes(true)
-end)
-
-pcall(function()
-	RunService:BindToRenderStep(SHAKE_BIND_NAME, Enum.RenderPriority.Camera.Value + 1, function()
-		if not isCurrentSession() then
-			RunService:UnbindFromRenderStep(SHAKE_BIND_NAME)
-			return
-		end
-		if not CONFIG.NoScreenShakeEnabled then
-			return
-		end
-		local hum = cachedHumanoid
-		if hum and hum.Parent and hum.CameraOffset.Magnitude > 0.01 then
-			hum.CameraOffset = Vector3.zero
-		end
-	end)
 end)
 
 local function recordPartState(obj)
@@ -1214,7 +1209,6 @@ local function applyEffectSuppression(obj, mode)
 			obj.LightEmission = 0
 			obj.LightInfluence = 0
 		else
-			-- v1: xóa 95% hiệu ứng (giảm rate cực thấp & mờ 95%)
 			local origRate = originalEffectState[obj].Rate or 10
 			obj.Enabled = origRate > 0
 			obj.Rate = math.max(origRate * 0.05, 0)
@@ -1254,10 +1248,6 @@ local function applyEffectSuppression(obj, mode)
 end
 
 local function processObject(obj)
-	if CONFIG.NoScreenShakeEnabled then
-		neutralizeShakeObject(obj)
-	end
-
 	local mode = getActiveBoostMode()
 
 	pcall(function()
@@ -1274,7 +1264,6 @@ local function processObject(obj)
 			end
 		end
 
-		-- Mode 0: Tắt Boost FPS -> Khôi phục toàn bộ map & hiệu ứng về bình thường
 		if mode == 0 then
 			if obj:IsA("BasePart") then
 				restorePartState(obj)
@@ -1284,11 +1273,18 @@ local function processObject(obj)
 			return
 		end
 
-		local inPlayerChar = LocalPlayer.Character and obj:IsDescendantOf(LocalPlayer.Character)
-		local isCoreChar = isCoreCharacterPart(obj)
-		local isCharacterEntity = inPlayerChar or isAnyPlayerOrNpcPart(obj)
+		-- CẤM XÓA / CẤM LÀM TÀNG HÌNH NPC, MOB, BOSS FARM, PLAYER
+		if isProtectedEntity(obj) then
+			if obj:IsA("BasePart") then
+				restorePartState(obj)
+			else
+				restoreEffectState(obj)
+			end
+			return
+		end
 
-		-- Xử lý hiệu ứng (95% ở v1, 100% ở v2)
+		local isCoreChar = isCoreCharacterPart(obj)
+
 		if obj:IsA("ParticleEmitter")
 			or obj:IsA("Trail")
 			or obj:IsA("Beam")
@@ -1305,7 +1301,6 @@ local function processObject(obj)
 			return
 		end
 
-		-- Khối hiệu ứng skill (Neon / ForceField / VFX part)
 		if obj:IsA("BasePart") and not isCoreChar and (
 			obj.Material == Enum.Material.Neon
 			or obj.Material == Enum.Material.ForceField
@@ -1326,19 +1321,12 @@ local function processObject(obj)
 			return
 		end
 
-		-- Không biến nhân vật người chơi & NPC/Quái thành khối map
-		if isCharacterEntity then
-			return
-		end
-
-		-- Xử lý Map theo v1 hoặc v2
 		if obj:IsA("BasePart") then
 			recordPartState(obj)
 			obj.CastShadow = false
 			obj.Reflectance = 0
 
 			if mode == 2 then
-				-- V2 [For Afk Farm]: 100% map tàng hình hoàn toàn, giữ CanCollide để đứng đúng vị trí
 				obj.Transparency = 1
 				obj.LocalTransparencyModifier = 1
 				if isWaterObject(obj) or isMapClutter(obj) then
@@ -1350,12 +1338,7 @@ local function processObject(obj)
 					obj.TextureID = ""
 				end
 			elseif mode == 1 then
-				-- V1 [For Play Game]: Khối đơn giản SmoothPlastic đồ họa siêu thấp dễ nhìn khi chơi
-				if isWaterObject(obj) then
-					obj.Transparency = 1
-					obj.LocalTransparencyModifier = 1
-					obj.CanCollide = false
-				elseif isMapClutter(obj) then
+				if isWaterObject(obj) or isMapClutter(obj) then
 					obj.Transparency = 1
 					obj.LocalTransparencyModifier = 1
 					obj.CanCollide = false
@@ -1458,8 +1441,8 @@ blackHint.Parent = blackOverlay
 
 local MENU_WIDTH = 316
 local MINI_SIZE = UDim2.fromOffset(172, 36)
-local SPAM_SECTION_Y = 312
-local currentExpandedHeight = 402
+local SPAM_SECTION_Y = 270
+local currentExpandedHeight = 360
 
 local mainGlass = Instance.new("Frame")
 mainGlass.Name = "LiquidGlassMenu"
@@ -1736,29 +1719,23 @@ local _, updBoostV2 = createGlassToggle("Boost Fps v2 [For Afk Farm]", 102, CONF
 end)
 toggleUpdaters.boostV2 = updBoostV2
 
-local _, updNoShake = createGlassToggle("Xóa rung màn hình", 144, CONFIG.NoScreenShakeEnabled, function(state)
-	CONFIG.NoScreenShakeEnabled = state
-	refreshCachedHumanoid()
+local _, updBlackScreen = createGlassToggle("Black Screen (RightShift)", 144, CONFIG.BlackScreenEnabled, function(state)
+	setBlackScreen(state)
 end)
-toggleUpdaters.noShake = updNoShake
+toggleUpdaters.blackScreen = updBlackScreen
 
-local _, updAutoClick = createGlassToggle("Auto Click đánh thường", 186, CONFIG.AutoClickEnabled, function(state)
+local _, updAutoExec = createGlassToggle("Autoexec khi đổi Server", 186, CONFIG.AutoExecOnTeleport, function(state)
+	CONFIG.AutoExecOnTeleport = state
+end)
+toggleUpdaters.autoExec = updAutoExec
+
+local _, updAutoClick = createGlassToggle("Auto Click đánh thường", 228, CONFIG.AutoClickEnabled, function(state)
 	CONFIG.AutoClickEnabled = state
 	if state then
 		refreshCombatRemotes(true)
 	end
 end)
 toggleUpdaters.autoClick = updAutoClick
-
-local _, updBlackScreen = createGlassToggle("Black Screen (RightShift)", 228, CONFIG.BlackScreenEnabled, function(state)
-	setBlackScreen(state)
-end)
-toggleUpdaters.blackScreen = updBlackScreen
-
-local _, updAutoExec = createGlassToggle("Autoexec khi đổi Server", 270, CONFIG.AutoExecOnTeleport, function(state)
-	CONFIG.AutoExecOnTeleport = state
-end)
-toggleUpdaters.autoExec = updAutoExec
 
 -- ==========================================
 -- MỤC SPAM KEY
@@ -2068,7 +2045,7 @@ Workspace.DescendantAdded:Connect(function(desc)
 	if not isCurrentSession() then
 		return
 	end
-	if getActiveBoostMode() > 0 or CONFIG.NoScreenShakeEnabled then
+	if getActiveBoostMode() > 0 then
 		task.defer(processObject, desc)
 	end
 end)
@@ -2085,15 +2062,6 @@ Lighting.DescendantAdded:Connect(function(desc)
 		end
 	else
 		task.defer(sanitizeRedScreenArtifacts)
-	end
-end)
-
-LocalPlayer.DescendantAdded:Connect(function(desc)
-	if not isCurrentSession() then
-		return
-	end
-	if CONFIG.NoScreenShakeEnabled then
-		task.defer(neutralizeShakeObject, desc)
 	end
 end)
 
