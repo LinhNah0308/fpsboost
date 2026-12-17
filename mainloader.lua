@@ -1,5 +1,5 @@
 -- ==========================================
--- LIQUID GLASS FPS v11 - BOOST FPS v1 & v2
+-- LIQUID GLASS FPS v12 - BOOST FPS v1 & v2
 -- Gộp xoá map + xoá hiệu ứng + chống màn đỏ Blox Fruits + khôi phục 100%
 -- ==========================================
 if not game:IsLoaded() then
@@ -642,7 +642,7 @@ local function restartSpamLoops()
 end
 
 -- ==========================================
--- 5. BOOST FPS v11: GỘP XOÁ MAP + XOÁ HIỆU ỨNG
+-- 5. BOOST FPS v12: GỘP XOÁ MAP + XOÁ HIỆU ỨNG
 -- - Boost Fps v1 [For Play Game]:
 --     Map thành khối đơn giản đồ hoạ siêu cấp thấp của Roblox (SmoothPlastic, tắt texture/decal/mesh/detail, giữ vị trí đứng vững)
 --     Xoá/tắt 95% hiệu ứng (giữ lại ~5% hiệu ứng nhẹ để nhìn rõ hướng/đòn đánh khi chơi)
@@ -1015,11 +1015,16 @@ local function applyEffectBoost(obj, mode)
 		if obj:IsA("ParticleEmitter") then
 			obj.Enabled = false
 			obj.Rate = 0
+			obj.Transparency = NumberSequence.new(1)
 			pcall(function() obj:Clear() end)
-		elseif obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+		elseif obj:IsA("Trail") or obj:IsA("Beam") then
+			obj.Enabled = false
+			obj.Transparency = NumberSequence.new(1)
+		elseif obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") or obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
 			obj.Enabled = false
 		elseif obj:IsA("Explosion") then
 			obj.Visible = false
+			pcall(function() obj.BlastRadius = 0 end)
 		end
 	elseif mode == 1 then
 		-- Boost Fps v1 [For Play Game]: Xoá/làm mờ 90% hiệu ứng (chỉ giữ lại 10% và làm mờ nhạt để đỡ rối mắt)
@@ -1140,6 +1145,32 @@ local function applyBoostModeNow()
 				task.wait()
 			end
 		end
+
+		-- Với Boost Fps v2 (mode == 2), quét lặp lại nhẹ mỗi 0.4s để tắt triệt để hiệu ứng skill sinh ra liên tục
+		while isCurrentSession() and boostGen == myGen and getActiveBoostMode() == 2 do
+			task.wait(0.4)
+			if not isCurrentSession() or boostGen ~= myGen or getActiveBoostMode() ~= 2 then
+				return
+			end
+			for eff in pairs(trackedEffects) do
+				if eff and eff.Parent then
+					pcall(applyEffectBoost, eff, 2)
+				end
+			end
+			local scanNow = Workspace:GetDescendants()
+			for j = 1, #scanNow do
+				if not isCurrentSession() or boostGen ~= myGen or getActiveBoostMode() ~= 2 then
+					return
+				end
+				local item = scanNow[j]
+				if isEffectInstance(item) then
+					pcall(applyEffectBoost, item, 2)
+				end
+				if j % 2000 == 0 then
+					task.wait()
+				end
+			end
+		end
 	end)
 end
 
@@ -1231,6 +1262,9 @@ LocalPlayer.OnTeleport:Connect(function(state)
 end)
 
 -- 7. Giao diện Liquid Glass gọn nhẹ, phản hồi tức thì
+local RunService = game:GetService("RunService")
+local StatsService = game:GetService("Stats")
+
 local gui = Instance.new("ScreenGui")
 gui.Name = GUI_NAME
 gui.ResetOnSpawn = false
@@ -1239,6 +1273,93 @@ gui.DisplayOrder = 999999
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui:SetAttribute(SCRIPT_TAG_ATTR, true)
 gui.Parent = getUiParent()
+
+-- Thanh hiển thị FPS & Ping ở phía trên cùng của giữa màn hình
+local topPerfBar = Instance.new("Frame")
+topPerfBar.Name = "TopFpsPingBar"
+topPerfBar.AnchorPoint = Vector2.new(0.5, 0)
+topPerfBar.Position = UDim2.new(0.5, 0, 0, IS_MOBILE and 8 or 10)
+topPerfBar.Size = UDim2.fromOffset(IS_MOBILE and 164 or 190, IS_MOBILE and 28 or 30)
+topPerfBar.BackgroundColor3 = Color3.fromRGB(16, 24, 42)
+topPerfBar.BackgroundTransparency = 0.22
+topPerfBar.BorderSizePixel = 0
+topPerfBar.ZIndex = 30
+topPerfBar.Parent = gui
+
+local topPerfCorner = Instance.new("UICorner")
+topPerfCorner.CornerRadius = UDim.new(0, 9)
+topPerfCorner.Parent = topPerfBar
+
+local topPerfStroke = Instance.new("UIStroke")
+topPerfStroke.Color = Color3.fromRGB(45, 175, 255)
+topPerfStroke.Thickness = 1.3
+topPerfStroke.Transparency = 0.25
+topPerfStroke.Parent = topPerfBar
+
+local topPerfLabel = Instance.new("TextLabel")
+topPerfLabel.Name = "PerfText"
+topPerfLabel.Size = UDim2.fromScale(1, 1)
+topPerfLabel.BackgroundTransparency = 1
+topPerfLabel.Font = Enum.Font.GothamBold
+topPerfLabel.TextSize = IS_MOBILE and 12 or 13
+topPerfLabel.TextColor3 = Color3.fromRGB(225, 244, 255)
+topPerfLabel.Text = "FPS: --  |  Ping: --ms"
+topPerfLabel.ZIndex = 31
+topPerfLabel.Parent = topPerfBar
+
+task.spawn(function()
+	local frames = 0
+	local elapsed = 0
+	local lastPingRead = 0
+	local currentPingMs = nil
+
+	local function readCurrentPing()
+		local ping = nil
+		pcall(function()
+			local netItem = StatsService and StatsService.Network and StatsService.Network.ServerStatsItem
+			if netItem and netItem["Data Ping"] then
+				local rawVal = netItem["Data Ping"]:GetValue()
+				if type(rawVal) == "number" and rawVal >= 0 then
+					ping = math.floor(rawVal + 0.5)
+				end
+			end
+		end)
+		if ping == nil then
+			pcall(function()
+				local pingStr = StatsService and StatsService.PerformanceStats and StatsService.PerformanceStats.Ping and StatsService.PerformanceStats.Ping:GetValueString()
+				if type(pingStr) == "string" then
+					local num = tonumber(pingStr:match("[%d%.]+"))
+					if num then
+						ping = math.floor(num + 0.5)
+					end
+				end
+			end)
+		end
+		return ping
+	end
+
+	RunService.RenderStepped:Connect(function(dt)
+		if not isCurrentSession() or not topPerfLabel.Parent then
+			return
+		end
+		frames += 1
+		elapsed += dt
+		if elapsed >= 0.4 then
+			local fps = math.floor((frames / elapsed) + 0.5)
+			frames = 0
+			elapsed = 0
+
+			local now = os.clock()
+			if now - lastPingRead >= 1.0 then
+				lastPingRead = now
+				currentPingMs = readCurrentPing()
+			end
+
+			local pingStr = currentPingMs and (tostring(currentPingMs) .. "ms") or "--ms"
+			topPerfLabel.Text = "FPS: " .. tostring(fps) .. "  |  Ping: " .. pingStr
+		end
+	end)
+end)
 
 local blackOverlay = Instance.new("Frame")
 blackOverlay.Name = "BlackOverlay"
